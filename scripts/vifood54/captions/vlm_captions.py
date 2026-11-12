@@ -237,6 +237,13 @@ def cmd_attach(args: argparse.Namespace) -> None:
 
     vg_rows = list(read_jsonl(os.path.join(ann_dir, 'train_vg_cap_rfs.jsonl')))
     template = {r['filename']: r['conversations'][1]['value'] for r in vg_rows}  # caption L2 làm dự phòng
+    # Caption vùng (đích loss LMM vùng, RandomSamplingNegPos2.use_region_captions): train_od_rfs.jsonl không có trường này
+    # và bản của dòng VG là bản template -> lấy theo ảnh từ *_lmm.jsonl của build_lmm_en.py (có đặc điểm VLM) nếu có,
+    # không thì từ dòng VG. Nhờ vậy bản `--suffix _lmm_v2` chỉ khác bản `_lmm` ở caption ẢNH.
+    region = {r['filename']: r['region_captions'] for r in vg_rows if r.get('region_captions')}
+    lmm_path = os.path.join(ann_dir, 'train_vg_cap_rfs_lmm.jsonl')
+    if os.path.exists(lmm_path):
+        region.update({r['filename']: r['region_captions'] for r in read_jsonl(lmm_path) if r.get('region_captions')})
     for name, rows in (('train_od_rfs', list(read_jsonl(os.path.join(ann_dir, 'train_od_rfs.jsonl')))),
                        ('train_vg_cap_rfs', vg_rows)):
         src = collections.Counter()
@@ -251,10 +258,14 @@ def cmd_attach(args: argparse.Namespace) -> None:
                 text, src['tên món'] = r['conversations'][1]['value'], src['tên món'] + 1
             if novel_re is not None:
                 text = strip_sentences(text, novel_re)
-            out.append(dict(r, conversations=[r['conversations'][0], {'from': 'gpt', 'value': text}]))
+            row = dict(r, conversations=[r['conversations'][0], {'from': 'gpt', 'value': text}])
+            if f in region:
+                row['region_captions'] = region[f]
+            out.append(row)
         path = os.path.join(ann_dir, f'{name}{suffix}.jsonl')
         write_jsonl(path, out)
-        print(f'{os.path.relpath(path, ROOT)}: {len(out)} dòng, nguồn caption {dict(src)}')
+        n_region = sum('region_captions' in r for r in out)
+        print(f'{os.path.relpath(path, ROOT)}: {len(out)} dòng, nguồn caption {dict(src)}, {n_region} dòng có caption vùng')
 
 
 def main() -> None:

@@ -22,6 +22,7 @@ import sys
 import contextlib
 import io
 import json
+import multiprocessing
 import os
 import pickle
 
@@ -57,6 +58,7 @@ def parse_args():
     p.add_argument('--iou-thr', type=float, default=0.5)
     p.add_argument('--bootstrap', type=int, default=200)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--workers', type=int, default=1, help='số tiến trình chạy bootstrap (kết quả không đổi theo số này)')
     p.add_argument('--baseline', default=None, help='TÊN mô hình làm mốc so ghép cặp (mặc định: --pred đầu tiên)')
     p.add_argument('--taxonomy', default=None,
                    help='taxonomy.json có stats.train.images (mặc định: cùng thư mục với --gt) -> AP theo tần suất lớp')
@@ -116,27 +118,40 @@ def per_class_ap(ev, cat_ids):
     return out
 
 
-def bootstrap_map(gt, dets, n, seed):
-    """Bootstrap theo ảnh: lấy mẫu có hoàn lại ảnh, đánh giá lại (đổi id để ảnh lặp được tính riêng)."""
+_BOOT = {}  # gt + dự đoán theo ảnh của mô hình đang bootstrap; tiến trình con (fork) đọc lại, không phải pickle
+
+
+def _boot_one(pick):
+    """mAP trên một mẫu ảnh lấy có hoàn lại (đổi id để ảnh lặp được tính riêng)."""
+    gt, by_img = _BOOT['gt'], _BOOT['by_img']
+    images, anns, ds = [], [], []
+    for new_id, old_id in enumerate(pick):
+        images.append({**gt.imgs[old_id], 'id': new_id})
+        for a in gt.imgToAnns[old_id]:
+            anns.append({**a, 'id': len(anns) + 1, 'image_id': new_id})
+        ds.extend({**d, 'image_id': new_id} for d in by_img[old_id])
+    g = COCO()
+    g.dataset = {'images': images, 'annotations': anns, 'categories': gt.dataset['categories']}
+    with contextlib.redirect_stdout(io.StringIO()):
+        g.createIndex()
+    return float(coco_eval(g, ds).stats[0])
+
+
+def bootstrap_map(gt, dets, n, seed, workers=1):
+    """Bootstrap theo ảnh: n mẫu ảnh lấy có hoàn lại, đánh giá lại từng mẫu. Các mẫu sinh trước từ `seed` nên kết quả
+    không phụ thuộc `workers` (mỗi lần COCOeval ~8 s trên 414 ảnh -> chạy song song theo mẫu)."""
     rng = np.random.default_rng(seed)
     img_ids = gt.getImgIds()
     by_img = collections.defaultdict(list)
     for d in dets:
         by_img[d['image_id']].append(d)
-    vals = []
-    for _ in range(n):
-        pick = rng.choice(img_ids, size=len(img_ids), replace=True)
-        images, anns, ds = [], [], []
-        for new_id, old_id in enumerate(pick):
-            images.append({**gt.imgs[old_id], 'id': new_id})
-            for a in gt.imgToAnns[old_id]:
-                anns.append({**a, 'id': len(anns) + 1, 'image_id': new_id})
-            ds.extend({**d, 'image_id': new_id} for d in by_img[old_id])
-        g = COCO()
-        g.dataset = {'images': images, 'annotations': anns, 'categories': gt.dataset['categories']}
-        with contextlib.redirect_stdout(io.StringIO()):
-            g.createIndex()
-        vals.append(coco_eval(g, ds).stats[0])
+    picks = [rng.choice(img_ids, size=len(img_ids), replace=True) for _ in range(n)]
+    _BOOT.update(gt=gt, by_img=by_img)
+    if workers > 1:
+        with multiprocessing.get_context('fork').Pool(workers) as pool:
+            vals = pool.map(_boot_one, picks, chunksize=1)
+    else:
+        vals = [_boot_one(p) for p in picks]
     return np.asarray(vals)  # cùng seed -> mọi mô hình dùng CÙNG các mẫu ảnh -> so ghép cặp được
 
 
@@ -191,7 +206,7 @@ def main():
         runs[name] = {
             'stats': ev.stats,
             'per_class': per_class_ap(ev, cat_ids),
-            'boot': bootstrap_map(gt, dets, args.bootstrap, args.seed) if args.bootstrap else None,
+            'boot': bootstrap_map(gt, dets, args.bootstrap, args.seed, args.workers) if args.bootstrap else None,
             'conf': confusion(gt, dets, args.score_thr, args.iou_thr),
         }
         print(f'{name}: mAP {ev.stats[0]:.3f} AP50 {ev.stats[1]:.3f}')

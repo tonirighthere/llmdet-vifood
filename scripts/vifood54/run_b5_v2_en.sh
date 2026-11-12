@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # B5-EN v2: bước 1 căn chỉnh connector/LoRA (detector đứng yên, 2000 iter) -> bước 2 đúng lịch B3b-EN (batch 2, 8000 iter)
-# -> đánh giá CẢ checkpoint tốt nhất (mAP val) và checkpoint cuối: mAP test (+ AP theo tần suất lớp, bootstrap CI) và
+# -> đánh giá CẢ checkpoint tốt nhất (L2 R@1 grounding trên val) và checkpoint cuối: mAP test (+ AP theo tần suất lớp, bootstrap CI) và
 # grounding câu, đặt cạnh B1-EN / B3b-EN / B5-EN lần 1. Chạy lại được: bước nào đã có kết quả thì bỏ qua.
 #   tmux new -d -s training 'bash scripts/vifood54/run_b5_v2_en.sh 2>&1 | tee llmdet_vietnamese_food/work_dirs/vifood54_b5_v2_en.log'
 #   SMOKE=1 bash scripts/vifood54/run_b5_v2_en.sh   # 40 iter mỗi bước: kiểm tra VRAM batch 2 và loss LLM, không đánh giá
@@ -39,9 +39,32 @@ fi
 # ── bước 2: train chung grounding + 2 loss LLM ──
 [ -f "$S2/iter_8000.pth" ] || python mmdet_train.py "$B5_CFG" --work-dir "$S2" --amp \
   || echo "!! bước 2 dừng sớm, dùng checkpoint đã lưu"
-BEST=$(best "$S2"); [ -n "$BEST" ] || { echo "không có checkpoint bước 2"; exit 1; }
+SUF=$([ "$VARIANT" = a ] && echo "" || echo "b")
+# ── chọn checkpoint theo L2 R@1 grounding trên VAL (như run_b5ft_en.sh): mAP val không phản ánh grounding câu ──
+VMODELS=()
+for it in 4000 5000 6000 7000 8000; do   # trước 4000 chưa đáng chọn
+  src=$S2/iter_$it.pth; dst=$S2/det_iter_$it.pth
+  [ -f "$src" ] || continue
+  [ -f "$dst" ] || python ../scripts/vifood54/strip_lmm.py "$src" "$dst"
+  VMODELS+=(--model "${TAG}_it$it=$dst")
+done
+[ ${#VMODELS[@]} -gt 0 ] || { echo "không có checkpoint bước 2"; exit 1; }
+VAL_MD=../grounding_data/vifood54/EVAL_GROUNDING_EN_VAL_B5V2${SUF^^}.md
+[ -f "$VAL_MD" ] || PYTHONPATH=. python ../scripts/vifood54/eval_grounding.py --lang en --config "$TEST_CFG" \
+  --ann "$A/val_vg_cap.jsonl" "${VMODELS[@]}" --out "$VAL_MD"
+BEST_IT=$(python - "$VAL_MD" "$TAG" <<'PYEOF'
+import re, sys
+best = None
+for line in open(sys.argv[1], encoding='utf-8'):
+    m = re.match(r'\| %s_it(\d+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|' % re.escape(sys.argv[2]), line)
+    if m and (best is None or float(m.group(4)) > best[1]):   # cột thứ 3 = L2 R@1
+        best = (int(m.group(1)), float(m.group(4)))
+print(best[0])
+PYEOF
+)
+BEST=$S2/iter_$BEST_IT.pth
 LAST=$(ls -t "$S2"/iter_*.pth | head -1)
-echo "best = $BEST ; last = $LAST"
+echo "best (L2 R@1 val, iter $BEST_IT) = $BEST ; last = $LAST"
 
 MODELS=(--model B3b_EN="$(best $W/vifood54_b3b_ft_en)")
 [ -f $W/vifood54_b5_lmm_en/best_det.pth ] && MODELS+=(--model B5_EN_v1=$W/vifood54_b5_lmm_en/best_det.pth)
@@ -54,7 +77,6 @@ if [ "$VARIANT" = b ]; then  # đặt B5a cạnh B5b nếu đã chạy
     [ -f $W/vifood54_en_test_b5v2_$k/preds.pkl ] && PREDS+=(--pred B5a_$k=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2_$k/preds.pkl) || true
   done
 fi
-SUF=$([ "$VARIANT" = a ] && echo "" || echo "b")
 for x in "best $BEST" "last $LAST"; do
   set -- $x
   DET=$S2/${1}_det.pth

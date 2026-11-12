@@ -170,8 +170,9 @@ def main():
     def rn(xs):
         return sum(x[1] for x in xs) / max(1, sum(x[2] for x in xs))
 
-    L = ['# Grounding câu tự nhiên trên test ViFood-54 (inference)', '',
-         f'- {len(rows)} ảnh test; prompt chỉ chứa lớp có mặt; 1 entity = 1 lớp trong câu. IoU ≥ 0.5.',
+    split = os.path.basename(args.ann).split('_')[0]   # val_vg_cap.jsonl -> val
+    L = [f'# Grounding câu tự nhiên trên {split} ViFood-54 (inference)', '',
+         f'- {len(rows)} ảnh {split}; prompt chỉ chứa lớp có mặt; 1 entity = 1 lớp trong câu. IoU ≥ 0.5.',
          '- R@1: box điểm cao nhất của entity đúng; R@n: tỉ lệ box GT tìm được bằng n box điểm cao nhất (n = số box GT của lớp).',
          f'- Số entity: ' + ', '.join(f'{k} {len(results[next(iter(results))][k])}' for k in kinds), '',
          '| Mô hình | ' + ' | '.join(f'{k} R@1' for k in kinds) + ' | ' + ' | '.join(f'{k} R@n' for k in kinds) + ' |',

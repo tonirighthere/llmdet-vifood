@@ -250,6 +250,21 @@ def clean_phrase(phrase: str):
     return phrase.capitalize() + '.'
 
 
+_LEFT_RIGHT = re.compile(r'\b(left|right)\b', re.IGNORECASE)
+
+
+def swap_left_right(text: str) -> str:
+    """Đổi left <-> right (giữ hoa/thường chữ đầu) cho caption ảnh khi ảnh đã lật ngang.
+
+    Chỉ áp cho caption tiếng Anh: 'bright', 'leftover' không bị đụng vì so khớp nguyên từ.
+    """
+    def rep(m):
+        word = m.group(0)
+        other = 'right' if word.lower() == 'left' else 'left'
+        return other.capitalize() if word[0].isupper() else other
+    return _LEFT_RIGHT.sub(rep, text)
+
+
 @TRANSFORMS.register_module()
 class RandomSamplingNegPos2(BaseTransform):
 
@@ -263,7 +278,9 @@ class RandomSamplingNegPos2(BaseTransform):
                  full_sampling_prob=0.5,
                  label_map_file=None,
                  class_drop_file=None,
-                 vg_negative_file=None):
+                 vg_negative_file=None,
+                 use_region_captions=True,
+                 flip_lmm_caption=True):
         if AutoTokenizer is None:
             raise RuntimeError(
                 'transformers is not installed, please install it by: '
@@ -279,6 +296,13 @@ class RandomSamplingNegPos2(BaseTransform):
         self.full_sampling_prob = full_sampling_prob
         self.max_tokens = max_tokens
         self.num_region_caption = num_region_caption
+        # Sửa 12/11/2026 (B5/B5-EN train trước bản sửa, tương đương cả hai cờ = False):
+        # - use_region_captions: đích loss LMM vùng là caption vùng của dữ liệu (`region_captions`, vd. 'plate of
+        #   steamed rice cakes, thin white batter layer') thay vì chỉ tên món; không có caption thì vẫn dùng tên.
+        # - flip_lmm_caption: ảnh đã lật ngang thì đổi left <-> right trong caption ảnh của LMM (caption VG cho BERT
+        #   đã có bản lật riêng qua SampleCaptionVariant), tránh dạy LMM câu sai vị trí.
+        self.use_region_captions = use_region_captions
+        self.flip_lmm_caption = flip_lmm_caption
         self.label_map = None
         if label_map_file:
             with open(label_map_file, 'r') as file:
@@ -414,7 +438,12 @@ class RandomSamplingNegPos2(BaseTransform):
 
     def transform(self, results: dict) -> dict:
         ori_conv = copy.deepcopy(results['conversations'])
-        results['conversations'] = self.get_LMM_input('image', results['conversations'])
+        conv = results['conversations']
+        if (self.flip_lmm_caption and len(conv) > 1 and results.get('flip', False)
+                and results.get('flip_direction') == 'horizontal'):
+            conv = copy.deepcopy(conv)
+            conv[1]['value'] = swap_left_right(conv[1]['value'])
+        results['conversations'] = self.get_LMM_input('image', conv)
         results['ori_conv'] = ori_conv
         is_vg = 'phrases' in results
         # OD: label map (class id -> tên) phải lấy TRƯỚC od_aug vì od_aug ghi đè results['text'] bằng prompt
@@ -426,18 +455,21 @@ class RandomSamplingNegPos2(BaseTransform):
         return results
 
     def _region_conversations(self, results: dict, name_map: Optional[dict]) -> dict:
-        """Hội thoại vùng cho LMM: mỗi box được chọn -> tên món (OD) hoặc phrase của region (VG)."""
+        """Hội thoại vùng cho LMM: mỗi box được chọn -> caption vùng nếu có (use_region_captions),
+        không thì tên món (OD) hoặc phrase của region (VG)."""
         # OD: gt_bboxes_labels đã remap theo prompt -> dùng class id gốc od_aug lưu lại
         class_ids = results.pop('gt_class_ids', results['gt_bboxes_labels'])
         box_index = torch.randperm(len(class_ids))[:self.num_region_caption]
+        region_captions = (results.get('region_captions') or {}) if self.use_region_captions else {}
         conversations = []
         for i in box_index.tolist():
             label = int(class_ids[i])
             if name_map is None:
-                phrase = results['phrases'][label]['phrase']
+                region = results['phrases'][label]
+                phrase = (region.get('region_caption') if self.use_region_captions else None) or region['phrase']
                 phrase = random.choice(phrase) if isinstance(phrase, list) else phrase
             else:
-                phrase = random.choice(name_map[str(label)].split('/')).strip()
+                phrase = region_captions.get(str(label)) or random.choice(name_map[str(label)].split('/')).strip()
             conversations.append(self.get_LMM_input('region', [
                 {'from': 'human', 'value': '<image>\nDescribe the region in a phrase.'},
                 {'from': 'gpt', 'value': clean_phrase(phrase)}]))
