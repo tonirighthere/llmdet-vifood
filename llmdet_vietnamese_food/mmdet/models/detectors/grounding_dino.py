@@ -374,6 +374,7 @@ class GroundingDINO(DINO):
                  lmm_grad_ckpt=False,
                  lmm_sparse_logits=False,
                  freeze_detector=False,
+                 freeze_lora=False,
                  use_p5_input=True,
                  use_p4_input=True,
                  use_query_input=False,
@@ -506,6 +507,15 @@ class GroundingDINO(DINO):
                 for name, param in self.named_parameters():
                     if not name.startswith(lmm_prefixes):
                         param.requires_grad_(False)
+            if freeze_lora:
+                # Đúng Step 1 của paper (LLM đứng yên): khóa cả LoRA, chỉ connector / region_connector / cross-attn học.
+                # Dùng cùng freeze_detector=True ở bước căn chỉnh: --cfg-options model.freeze_lora=True
+                n_frozen = 0
+                for name, param in self.named_parameters():
+                    if 'lora_' in name and param.requires_grad:
+                        param.requires_grad_(False)
+                        n_frozen += param.numel()
+                print(f'freeze_lora: khóa {n_frozen / 1e6:.1f}M tham số LoRA')
 
 
     def _init_layers(self) -> None:
