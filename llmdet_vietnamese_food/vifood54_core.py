@@ -39,6 +39,8 @@ _W = os.path.join(HERE, 'work_dirs')
 _ALL_MODELS = {
     'B3b-EN: OD + caption, prompt tiếng Anh (tốt nhất)': dict(
         ckpt=os.path.join(_W, 'vifood54_b3b_ft_en/best_coco_bbox_mAP_iter_7000.pth'), config=CONFIG_EN, lang='en'),
+    'B5b-EN: OD + caption + giám sát LLM (LLMDet), prompt tiếng Anh': dict(
+        ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b/best_det.pth'), config=CONFIG_EN, lang='en'),
     'B1-EN: OD + negative, prompt tiếng Anh': dict(
         ckpt=os.path.join(_W, 'vifood54_b1_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'B3b: OD + caption hình thái (tiếng Việt)': dict(

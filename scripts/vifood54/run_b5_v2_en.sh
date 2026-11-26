@@ -35,7 +35,9 @@ if [ "${SMOKE:-0}" = 1 ]; then
 fi
 
 # ── bước 1: căn chỉnh (detector không đổi) ──
-[ -f "$S1/iter_2000.pth" ] || python mmdet_train.py "$ALIGN_CFG" --work-dir "$S1" --amp
+# ALIGN_FREEZE_LORA=1: khóa cả LoRA ở bước căn chỉnh (đúng Step 1 của paper), lưu sang thư mục riêng
+[ -n "${ALIGN_FREEZE_LORA:-}" ] && S1=${S1}_frozenlora && S2=${S2}_frozenlora && TAG=${TAG}_fl
+[ -f "$S1/iter_2000.pth" ] || python mmdet_train.py "$ALIGN_CFG" --work-dir "$S1" --amp ${ALIGN_FREEZE_LORA:+--cfg-options model.freeze_lora=True}
 # ── bước 2: train chung grounding + 2 loss LLM ──
 [ -f "$S2/iter_8000.pth" ] || python mmdet_train.py "$B5_CFG" --work-dir "$S2" --amp \
   || echo "!! bước 2 dừng sớm, dùng checkpoint đã lưu"
@@ -76,6 +78,10 @@ if [ "$VARIANT" = b ]; then  # đặt B5a cạnh B5b nếu đã chạy
     [ -f $W/vifood54_b5_lmm_en_v2/${k}_det.pth ] && MODELS+=(--model B5a_$k=$W/vifood54_b5_lmm_en_v2/${k}_det.pth) || true
     [ -f $W/vifood54_en_test_b5v2_$k/preds.pkl ] && PREDS+=(--pred B5a_$k=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2_$k/preds.pkl) || true
   done
+fi
+if [ -n "${ALIGN_FREEZE_LORA:-}" ]; then  # đặt bản căn chỉnh thường cạnh bản khóa LoRA
+  [ -f $W/vifood54_en_test_b5v2${SUF}_best/preds.pkl ] && PREDS+=(--pred B5${VARIANT}_best=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2${SUF}_best/preds.pkl) || true
+  SUF=${SUF}fl
 fi
 for x in "best $BEST" "last $LAST"; do
   set -- $x
