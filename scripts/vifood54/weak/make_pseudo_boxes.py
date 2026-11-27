@@ -16,6 +16,11 @@ Chọn pseudo-box cho một ảnh (select_pseudo):
   3. ảnh 1 nhãn: lấy cụm điểm cao nhất (bỏ ảnh nếu < --min-top), thêm cụm có điểm >= max(--abs-thr, --rel-thr x top),
      tối đa --max-per-image (ảnh có nhiều chén cùng món).
      ảnh nhiều nhãn novel: mỗi nhãn lấy cụm có điểm cao nhất CHO ĐÚNG nhãn đó (thành viên cụm có label = nhãn), tham lam.
+  --siglip (C1, C2): mỗi cụm ứng viên crop -> SigLIP p(54 lớp); bỏ cụm mà nhãn ảnh không nằm trong top --sig-topk;
+     chọn cụm theo điểm detector x p(nhãn); cụm thêm phải có SigLIP top-1 = nhãn và điểm detector >= --abs-thr, không
+     nằm trong (>= --contain-thr diện tích) cụm đã chọn. Xác suất cache ở <ov-dir>/weak/siglip_probs_<kind>.npz.
+  --drop-unlabeled (C3): ảnh novel có nhãn không chọn được pseudo-box -> bỏ khỏi train (món novel không bị học là nền).
+     Nếu số ảnh bỏ > 10% train OV thì chỉ bỏ ảnh không có box base người vẽ.
 Ảnh nguồn novel: pseudo-box được GỘP vào dòng OV train sẵn có (giữ box base). Ảnh nguồn folder: thêm dòng mới, kèm box
 base detector tự tin (để món base trong ảnh không bị học thành nền).
 
@@ -38,7 +43,7 @@ import pickle
 import random
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -61,6 +66,8 @@ class Params:
     abs_thr: float = 0.25       # cụm thêm (nhiều chén cùng món) phải >= ngưỡng tuyệt đối này
     rel_thr: float = 0.6        # ... và >= rel_thr x điểm cụm tốt nhất
     max_per_image: int = 8      # ảnh nhiều miếng cùng món (bánh pía ~5,7 box/ảnh); thừa thì bị lọc bởi abs_thr, rel_thr
+    sig_topk: int = 3           # [--siglip] nhãn ảnh phải nằm trong top-k của SigLIP để giữ cụm
+    contain_thr: float = 0.8    # [--siglip] cụm thêm nằm trong cụm đã chọn (giao / diện tích cụm nhỏ) -> bỏ
 
 
 @dataclass
@@ -109,8 +116,19 @@ def cluster_preds(boxes: np.ndarray, scores: np.ndarray, labels: np.ndarray, iou
 
 # ───────────────────────────── chọn pseudo-box ─────────────────────────────
 
+def contain_frac(a: np.ndarray, b: np.ndarray) -> float:
+    """diện tích giao / diện tích box nhỏ hơn (a, b xyxy)."""
+    iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return iw * ih / max(small, 1e-9)
+
+
+SigFn = Callable[[list['Cluster']], np.ndarray]   # cụm ứng viên -> (len, số lớp) xác suất SigLIP
+
+
 def select_pseudo(boxes: np.ndarray, scores: np.ndarray, labels: np.ndarray, known_boxes: Optional[np.ndarray],
-                  targets: list[int], base_ids: set[int], prm: Params
+                  targets: list[int], base_ids: set[int], prm: Params, sig: Optional[SigFn] = None
                   ) -> tuple[list[tuple[np.ndarray, int, float]], list[tuple[np.ndarray, int, float]], str]:
     """
     boxes (N,4) xyxy, scores (N,), labels (N,) = dự đoán của detector trên một ảnh weak.
@@ -138,7 +156,43 @@ def select_pseudo(boxes: np.ndarray, scores: np.ndarray, labels: np.ndarray, kno
 
     out: list[tuple[np.ndarray, int, float]] = []
     used: set[int] = set()
-    if len(targets) == 1:
+    if sig is not None:
+        P = sig(cands)
+        rank_ok = [set(np.argsort(-P[i])[:prm.sig_topk].tolist()) for i in range(len(cands))]
+        if len(targets) == 1:
+            t = targets[0]
+            valid = [i for i in range(len(cands)) if t in rank_ok[i]]
+            if not valid:
+                return [], [], 'SigLIP loại mọi cụm'
+            order = sorted(valid, key=lambda i: -cands[i].score * P[i][t])
+            top = cands[order[0]]
+            if top.score < prm.min_top:
+                return [], [], f'cụm tốt nhất {top.score:.2f} < min_top'
+            out.append((top.box, t, top.score))
+            used.add(order[0])
+            for i in order[1:]:
+                c = cands[i]
+                if len(out) >= prm.max_per_image:
+                    break
+                if int(np.argmax(P[i])) != t or c.score < prm.abs_thr:
+                    continue
+                if any(contain_frac(c.box, b) >= prm.contain_thr for b, _, _ in out):
+                    continue
+                if folder and base_conf(c)[1] >= prm.base_thr:
+                    continue
+                out.append((c.box, t, c.score))
+                used.add(i)
+        else:
+            pairs = sorted(((c.score * P[i][t], i, t) for i, c in enumerate(cands) for t in targets
+                            if t in rank_ok[i] and c.score >= prm.min_top), reverse=True)
+            used_t: set[int] = set()
+            for sc, i, t in pairs:
+                if i in used or t in used_t:
+                    continue
+                used.add(i)
+                used_t.add(t)
+                out.append((cands[i].box, t, cands[i].score))
+    elif len(targets) == 1:
         t = targets[0]
         order = sorted(range(len(cands)), key=lambda i: -cands[i].score)
         top = cands[order[0]]
@@ -254,6 +308,8 @@ def main() -> None:
     p.add_argument('--repeat-thr', type=float, default=0.05)
     p.add_argument('--head-cap', type=int, default=400)
     p.add_argument('--seed', type=int, default=2026)
+    p.add_argument('--siglip', action='store_true', help='C1+C2: SigLIP xác nhận cụm ứng viên')
+    p.add_argument('--drop-unlabeled', action='store_true', help='C3: bỏ ảnh novel không chọn được pseudo-box')
     for k, v in Params().__dict__.items():
         p.add_argument('--' + k.replace('_', '-'), type=type(v), default=v)
     args = p.parse_args()
@@ -271,15 +327,53 @@ def main() -> None:
     per_cls = collections.defaultdict(lambda: collections.Counter())
     pseudo_by_file: dict[str, list[tuple[np.ndarray, int, float]]] = {}
     new_rows: list[dict[str, Any]] = []
+    targets_by_file: dict[str, list[int]] = {}
     for kind, weak_path, coco_path, pkl in args.src:
         if kind not in ('novel', 'folder'):
             sys.exit(f'!! KIND không hợp lệ: {kind}')
         preds = load_preds(pkl, coco_path)
-        for w in read_jsonl(weak_path):
-            boxes, scores, labels = preds[w['filename']]
-            known = np.array([i['bbox'] for i in w['known_instances']], dtype=np.float64).reshape(-1, 4) \
+        weak_rows = read_jsonl(weak_path)
+
+        def known_of(w):
+            return np.array([i['bbox'] for i in w['known_instances']], dtype=np.float64).reshape(-1, 4) \
                 if kind == 'novel' else None
-            sel, pbase, st = select_pseudo(boxes, scores, labels, known, w['label_ids'], base_ids, prm)
+
+        sig_fn: dict[str, SigFn] = {}
+        if args.siglip:
+            # lượt 1: gom mọi cụm ứng viên (không phụ thuộc SigLIP) -> chạy SigLIP theo lô, cache theo (ảnh, box)
+            req: dict[tuple[str, tuple], None] = {}
+            for w in weak_rows:
+                def collect(cands, f=w['filename']):
+                    for c in cands:
+                        req[(f, tuple(np.round(c.box, 2)))] = None
+                    return np.zeros((len(cands), len(label_map)))
+                b, s, l = preds[w['filename']]
+                select_pseudo(b, s, l, known_of(w), w['label_ids'], base_ids, prm, sig=collect)
+            keys = list(req)
+            cache = os.path.join(args.ov_dir, 'weak', f'siglip_probs_{kind}.npz')
+            P = None
+            files = np.array([f for f, _ in keys])
+            bxs = np.array([b for _, b in keys], dtype=np.float64).reshape(-1, 4)
+            if os.path.exists(cache):
+                z = np.load(cache)
+                if z['files'].tolist() == files.tolist() and np.allclose(z['boxes'], bxs):
+                    P = z['probs']
+            if P is None:
+                sys.path.insert(0, os.path.join(HERE, '..'))
+                from siglip_util import Siglip
+                P = Siglip('name_def').probs([(os.path.join(ROOT, f), b) for f, b in keys])
+                np.savez(cache, files=files, boxes=bxs, probs=P)
+            lut = {k: P[i] for i, k in enumerate(keys)}
+            for w in weak_rows:
+                sig_fn[w['filename']] = (lambda cands, f=w['filename']:
+                                         np.stack([lut[(f, tuple(np.round(c.box, 2)))] for c in cands]))
+            print(f'SigLIP: {len(keys)} cụm ứng viên ({kind})', flush=True)
+
+        for w in weak_rows:
+            boxes, scores, labels = preds[w['filename']]
+            known = known_of(w)
+            sel, pbase, st = select_pseudo(boxes, scores, labels, known, w['label_ids'], base_ids, prm,
+                                           sig=sig_fn.get(w['filename']))
             status[f'{kind}: {st}'] += 1
             for t in w['label_ids']:
                 per_cls[t]['images'] += 1
@@ -290,6 +384,7 @@ def main() -> None:
                 if w['filename'] not in by_file:
                     sys.exit(f'!! ảnh {w["filename"]} không có trong {args.ov_dir}/train_od.jsonl (split OV khác?)')
                 pseudo_by_file[w['filename']] = sel
+                targets_by_file[w['filename']] = list(w['label_ids'])
             elif sel:
                 insts = [inst(b, l, label_map[l], s) for b, l, s in pbase + sel]
                 row = {'filename': w['filename'], 'height': w['height'], 'width': w['width'],
@@ -298,9 +393,20 @@ def main() -> None:
                     row['conversations'] = [human, {'from': 'gpt', 'value': short_caption(insts)}]
                 new_rows.append(row)
 
+    # C3: ảnh novel còn nhãn chưa có pseudo-box -> bỏ khỏi train
+    drop_files: set[str] = set()
+    drop_note = ''
+    if args.drop_unlabeled:
+        miss = {f for f, t in targets_by_file.items() if set(t) - {l for _, l, _ in pseudo_by_file.get(f, [])}}
+        drop_files = miss
+        if len(miss) > 0.1 * len(ov_rows):
+            drop_files = {f for f in miss if not by_file[f]['detection']['instances']}
+            drop_note = f' (vượt 10% train -> chỉ bỏ ảnh không có box base; ảnh thiếu pseudo: {len(miss)})'
     # gộp pseudo vào dòng OV train (giữ box base người vẽ)
     out_rows = []
     for r in ov_rows:
+        if r['filename'] in drop_files:
+            continue
         sel = pseudo_by_file.get(r['filename'])
         if sel:
             insts = r['detection']['instances'] + [inst(b, l, label_map[l], s) for b, l, s in sel]
@@ -335,7 +441,9 @@ def main() -> None:
     # ── báo cáo ──
     L = ['# Pseudo-box cho lớp novel', '',
          f'Tham số: {prm.__dict__}', '',
-         f'- Dòng train: {len(out_rows)} (thêm {len(new_rows)} ảnh ngoài), sau RFS {len(rfs)}',
+         f'- Chế độ: siglip={args.siglip}, drop_unlabeled={args.drop_unlabeled}',
+         f'- Dòng train: {len(out_rows)} (thêm {len(new_rows)} ảnh ngoài, bỏ {len(drop_files)} ảnh novel thiếu pseudo'
+         f'{drop_note}), sau RFS {len(rfs)}',
          f'- Lớp trong label_map_pseudo: {len(used)} (base {len(base_ids & set(used))}, '
          f'novel có pseudo {len(novel_ids & set(used))})', '', '## Trạng thái ảnh', '']
     L += [f'- {k}: {v}' for k, v in sorted(status.items())]

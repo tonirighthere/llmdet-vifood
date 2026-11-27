@@ -55,9 +55,24 @@ _ALL_MODELS = {
 # chỉ hiện mô hình có checkpoint trên máy này (thứ tự trên = thứ tự ưu tiên làm mặc định)
 MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or _ALL_MODELS
 
+# Mô hình open-vocabulary (tab "Món chưa từng học"): 8 lớp novel không có box nào lúc train.
+# Không đưa vào MODELS vì yếu hơn B3b-EN ở 46 lớp base.
+_ALL_OV_MODELS = {
+    'OV-S1P-EN: box base + pseudo-box món mới từ nhãn mức ảnh (OV giám sát yếu)': dict(
+        ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1-EN: chỉ học 46 món base (OV chuẩn)': dict(
+        ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
+}
+OV_MODELS = {k: v for k, v in _ALL_OV_MODELS.items() if os.path.exists(v['ckpt'])}
+OV_CLASSES_PATH = os.path.join(ROOT, 'grounding_data/vifood54/annotations_ov_en/ov_classes.json')
+
+
+def _spec(model_name):
+    return MODELS.get(model_name) or OV_MODELS[model_name]
+
 
 def is_en(model_name):
-    return MODELS[model_name]['lang'] == 'en'
+    return _spec(model_name)['lang'] == 'en'
 
 
 with open(TAXONOMY_PATH, encoding='utf-8') as f:
@@ -85,7 +100,7 @@ def load_model(name):
         from mmdet.apis import init_detector
         from mmengine.dataset import Compose
         device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
-        model = init_detector(MODELS[name]['config'], MODELS[name]['ckpt'], device=device)
+        model = init_detector(_spec(name)['config'], _spec(name)['ckpt'], device=device)
         steps = [dict(t) for t in model.cfg.test_dataloader.dataset.pipeline if t['type'] != 'LoadAnnotations']
         steps[0] = dict(type='LoadImageFromNDArray')
         steps[-1]['meta_keys'] = ('img_id', 'img_path', 'ori_shape', 'img_shape', 'scale_factor',
@@ -148,6 +163,68 @@ def detect_open(img_rgb, model_name, extra, known_items, thr=0.3, max_names=5):
     items = _nms([{'name': extra[int(l)]['name_vi'], 'box': [float(v) for v in b], 'score': float(s), 'open': True}
                   for b, s, l in zip(boxes, scores, labels) if s >= thr])
     return [it for it in items if all(_iou(it['box'], k['box']) <= 0.5 for k in known_items)]
+
+
+# ───────────────────────────── open-vocabulary + SigLIP ─────────────────────────────
+
+def novel_names():
+    """Tên Việt của 8 lớp novel (ov_classes.json, id theo label_map = thứ tự taxonomy)."""
+    with open(OV_CLASSES_PATH, encoding='utf-8') as f:
+        return {CLASS_NAMES[i] for i in json.load(f)['novel_ids']}
+
+
+_SIGLIP = []
+
+
+def load_siglip():
+    """SigLIP so400m fp16 (~1 GB VRAM), văn bản 54 lớp = tên EN + visual.definition (như lúc đo, name_def)."""
+    if not _SIGLIP:
+        sys.path.insert(0, os.path.join(ROOT, 'scripts/vifood54'))
+        from siglip_util import Siglip
+        _SIGLIP.append(Siglip('name_def', 'cuda' if torch.cuda.is_available() else 'cpu'))
+    return _SIGLIP[0]
+
+
+def detect_ov(img_rgb, model_name, thr=0.3, topb=40):
+    """Detector OV (prompt đủ 54 tên EN, như lúc đánh giá) + SigLIP chấm lại tên, biến thể v3 của
+    scripts/vifood54/ov_siglip_rescore.py (chốt trên val chỉ lớp base):
+      gom dự đoán theo box, giữ `topb` box điểm cao nhất, obj = điểm cao nhất của box,
+      score(c) = obj * sqrt(s_det(c)/obj * p_siglip(c)), detector thiếu lớp c -> s_det = 0.01*obj.
+    Một lần chạy detector cho cả hai kết quả. -> (items_detector, items_siglip); mỗi item có 'name', 'box', 'score',
+    'det_name', 'det_score', 'sig_name', 'sig_p', 'novel'."""
+    from collections import defaultdict
+    boxes, scores, labels = _run(model_name, img_rgb, tuple(PROMPT_EN[c] for c in CLASS_NAMES))
+    d = defaultdict(dict)
+    for b, s, l in zip(boxes.tolist(), scores.tolist(), labels.tolist()):
+        k = tuple(round(x, 1) for x in b)
+        d[k][int(l)] = max(s, d[k].get(int(l), 0.0))
+    ub = sorted(d.items(), key=lambda kv: -max(kv[1].values()))[:topb]
+    if not ub:
+        return [], []
+    P = load_siglip().probs_image(Image.fromarray(img_rgb).convert('RGB'), [k for k, _ in ub])
+    nov = novel_names()
+    det_items, sig_items = [], []
+    for (k, sc), p in zip(ub, P):
+        obj = max(sc.values())
+        dc = max(sc, key=sc.get)
+        comb = obj * np.sqrt(np.maximum([sc.get(c, 0.01 * obj) for c in range(len(p))], 1e-6) / obj * p)
+        c = int(np.argmax(comb))
+        common = dict(box=list(k), det_name=CLASS_NAMES[dc], det_score=obj,
+                      sig_name=CLASS_NAMES[int(np.argmax(p))], sig_p=float(p.max()))
+        if obj >= thr:
+            det_items.append(dict(common, name=CLASS_NAMES[dc], score=obj, novel=CLASS_NAMES[dc] in nov))
+        if comb[c] >= thr:
+            sig_items.append(dict(common, name=CLASS_NAMES[c], score=float(comb[c]), novel=CLASS_NAMES[c] in nov))
+    return _nms_any(_nms(det_items)), _nms_any(_nms(sig_items))
+
+
+def _nms_any(items, iou_thr=0.7):
+    """Bỏ box gần trùng (IoU > iou_thr) với box điểm cao hơn dù khác tên: mỗi món chỉ hiện một tên."""
+    kept = []
+    for it in sorted(items, key=lambda x: -x['score']):
+        if all(_iou(it['box'], k['box']) <= iou_thr for k in kept):
+            kept.append(it)
+    return kept
 
 
 def parse_sentence(sentence):

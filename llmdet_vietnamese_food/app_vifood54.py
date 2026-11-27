@@ -7,8 +7,9 @@ Demo ViFood-54 (Pha 6): Grounding DINO Swin-T fine-tune trên 54 món Việt.
   Tab 1  Nhận diện 54 món + dinh dưỡng: Gemini liệt kê món và viết caption hình thái, detector khoanh box
          cho từng tên món trong caption (caption sửa được, khoanh lại không gọi Gemini)
   Tab 2  Tìm món theo câu tiếng Việt ("tô phở ở bên trái và chén nước chấm có ớt")
-  Tab 3  Kết quả thực nghiệm
-  Tab 4  Từ điển 54 món & dinh dưỡng
+  Tab 3  Món chưa từng học (open-vocabulary): OV-S1P-EN / OV-S1-EN, trái = detector, phải = + SigLIP gọi lại tên
+  Tab 4  Kết quả thực nghiệm
+  Tab 5  Từ điển 54 món & dinh dưỡng
 
     cd llmdet_vietnamese_food && python app_vifood54.py      # http://localhost:7862
 """
@@ -32,6 +33,26 @@ NUTRITION = core.Nutrition()
 DEFAULT_MODEL = next(iter(core.MODELS))
 with open(os.path.join(HERE, 'demo_examples_vifood54.json'), encoding='utf-8') as f:
     EXAMPLES = [(os.path.join(core.ROOT, fn), classes, caption) for fn, classes, caption in json.load(f)]
+DEFAULT_OV = next(iter(core.OV_MODELS), None)
+
+
+def _ov_examples():
+    """Ảnh test đầu tiên (theo id) của từng lớp novel: không chọn ảnh đẹp."""
+    try:
+        with open(os.path.join(core.ROOT, 'grounding_data/vifood54/annotations_en/instances_test.json')) as f:
+            g = json.load(f)
+        with open(core.OV_CLASSES_PATH) as f:
+            nov = json.load(f)['novel_ids']
+    except OSError:
+        return []
+    ims, seen = {i['id']: i['file_name'] for i in g['images']}, {}
+    for a in sorted(g['annotations'], key=lambda a: a['image_id']):
+        if a['category_id'] in nov:
+            seen.setdefault(a['category_id'], a['image_id'])
+    return [os.path.join(core.ROOT, ims[seen[c]]) for c in nov if c in seen]
+
+
+OV_EXAMPLES = _ov_examples()
 
 
 # ───────────────────────────── HTML kết quả ─────────────────────────────
@@ -173,6 +194,45 @@ def run_ground(image, sentence, thr, model_name):
     return vis, '\n'.join(lines), f"⏱️ {ms:.0f} ms · {len(ents)} cụm tên món trong câu"
 
 
+def run_ov(image, thr, model_name):
+    """Món chưa từng học: cùng một lần chạy detector, trái = tên detector tự gọi, phải = + SigLIP gọi lại tên."""
+    if image is None:
+        return None, None, 'Hãy tải ảnh lên.', ''
+    if not model_name:
+        return None, None, 'Máy này chưa có checkpoint OV (work_dirs/vifood54_ov_s1p_od_en, vifood54_ov_s1_od_en).', ''
+    t0 = time.time()
+    det, sig = core.detect_ov(image, model_name, thr)
+    ms = (time.time() - t0) * 1000
+    lab = lambda items: [f"{'★ ' if i['novel'] else ''}{i['name']} {i['score']:.2f}" for i in items]  # noqa: E731
+    rows = ['| # | Detector gọi là (điểm) | SigLIP thấy giống nhất (xác suất) | **Kết quả cuối** (điểm) |',
+            '|---|---|---|---|']
+    for k, i in enumerate(sig, 1):
+        star = lambda n: f"★ {n}" if n in NOVEL else n  # noqa: E731
+        changed = ' ✏️' if i['name'] != i['det_name'] else ''
+        rows.append(f"| {k} | {star(i['det_name'])} ({i['det_score']:.2f}) | {star(i['sig_name'])} ({i['sig_p']:.2f}) | "
+                    f"**{star(i['name'])}** ({i['score']:.2f}){changed} |")
+    n_nov = sum(i['novel'] for i in sig)
+    info = (f"⏱️ {ms:.0f} ms (detector + SigLIP) · detector: {len(det)} box · + SigLIP: {len(sig)} box, "
+            f"{n_nov} box món mới (★) · ✏️ = SigLIP đổi tên")
+    return core.draw(image, det, lab(det)), core.draw(image, sig, lab(sig)), info, '\n'.join(rows)
+
+
+NOVEL = core.novel_names()
+OV_INTRO = f"""
+**8 món mới** ({', '.join(sorted(NOVEL))}) **không có box nào lúc train**; prompt luôn đủ 54 tên tiếng Anh, nên món mới
+phải thắng cả 46 món đã học. Trái: detector tự gọi tên. Phải: SigLIP (mô hình ảnh–chữ pretrain trên web, không train thêm)
+xem lại từng box và gọi lại tên theo **tên + mô tả hình thái** của món, trộn với điểm detector.
+
+| Trên tập test (175 box món mới) | AP món mới | AP 46 món cũ |
+|---|---:|---:|
+| OV-S1-EN (chỉ học 46 món) | 0,090 | 0,372 |
+| OV-S1-EN + SigLIP | 0,414 | 0,482 |
+| OV-S1P-EN (thêm pseudo-box từ nhãn "ảnh có món X", không vẽ box) | 0,377 | 0,375 |
+| **OV-S1P-EN + SigLIP** | **0,564** | **0,476** |
+| *Trần: B3b-EN\\*, có box người vẽ cho cả 54 món* | *0,475* | *0,372* |
+"""
+
+
 # ───────────────────────────── nội dung tĩnh ─────────────────────────────
 
 RESULTS_MD = """
@@ -191,8 +251,19 @@ RESULTS_MD = """
 - **Caption hình thái** (vị trí, số lượng, lượng từ, thuộc tính nhìn thấy) giúp tìm món trong câu tự nhiên gần gấp đôi;
   fine-tune sau OD (B3b) giữ được mAP.
 - **Từ hương vị** ("thơm ngon", "đậm đà"...) chèn vào câu không đổi kết quả (±0.01): model chỉ dựa vào cái nhìn thấy.
-- **Open-vocabulary** (8 món không có trong train): AP_novel tốt nhất 0.082 (gọi bằng tên tiếng Anh), so với 0.419 khi
-  có nhãn → món mới vẫn cần dữ liệu gán nhãn.
+- **Open-vocabulary** (46 món học / 8 món không có box nào lúc train, prompt đủ 54 tên tiếng Anh):
+
+  | Mô hình | AP món mới | AP 46 món cũ |
+  | :--- | :---: | :---: |
+  | B0-EN (zero-shot) | 0.031 | 0.093 |
+  | OV-S1-EN (chỉ học 46 món) | 0.090 | 0.372 |
+  | OV-S1-EN + SigLIP gọi lại tên | 0.414 | 0.482 |
+  | OV-S1P-EN (+ pseudo-box từ nhãn mức ảnh, OV giám sát yếu) | 0.377 | 0.375 |
+  | **OV-S1P-EN + SigLIP** | **0.564** | **0.476** |
+  | *B3b-EN\\* (có box người vẽ cả 54 món, trần)* | *0.475* | *0.372* |
+
+  Pseudo-box: +0.297 AP món mới so với OV-S1-EN (bootstrap CI 95% +0.23…+0.36), AP món cũ không đổi. Lỗi chính của
+  OV-S1-EN là **gọi sai tên** (box đúng chỗ nhưng tên top-1 đúng chỉ 5%), pseudo-box nâng lên 55%.
 
 Chi tiết: `grounding_data/vifood54/EVAL_*.md`, `sessions/PLAN_VIFOOD54.md`.
 """
@@ -257,6 +328,25 @@ with gr.Blocks(title='ViFood-54 · Grounding & Dinh dưỡng', theme=gr.themes.S
                     g_out = gr.Image(type='numpy', label='Kết quả')
                     g_table = gr.Markdown()
             g_btn.click(run_ground, [g_img, g_text, g_thr, g_model], [g_out, g_table, g_info])
+
+        with gr.TabItem('🆕 Món chưa từng học'):
+            gr.Markdown(OV_INTRO)
+            with gr.Row():
+                with gr.Column(scale=4):
+                    o_img = gr.Image(type='numpy', label='Ảnh có món mới', sources=['upload', 'webcam', 'clipboard'])
+                    with gr.Row():
+                        o_thr = gr.Slider(0.1, 0.8, value=0.3, step=0.05, label='Ngưỡng tin cậy')
+                        o_model = gr.Dropdown(list(core.OV_MODELS), value=DEFAULT_OV, label='Mô hình OV')
+                    o_btn = gr.Button('Nhận diện', variant='primary')
+                    gr.Examples([[p, 0.3, DEFAULT_OV] for p in OV_EXAMPLES], [o_img, o_thr, o_model],
+                                label='Ảnh test đầu tiên của mỗi món mới (không chọn lọc)')
+                with gr.Column(scale=8):
+                    o_info = gr.Markdown()
+                    with gr.Row():
+                        o_det = gr.Image(type='numpy', label='Detector tự gọi tên')
+                        o_sig = gr.Image(type='numpy', label='+ SigLIP gọi lại tên (★ = món mới)')
+                    o_table = gr.Markdown()
+            o_btn.click(run_ov, [o_img, o_thr, o_model], [o_det, o_sig, o_info, o_table])
 
         with gr.TabItem('📊 Kết quả thực nghiệm'):
             gr.Markdown(RESULTS_MD)

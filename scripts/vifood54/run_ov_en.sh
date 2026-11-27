@@ -11,6 +11,7 @@
 #   BOOT=300               số mẫu bootstrap ghép cặp AP_novel so với OV_S1_EN (0 = bỏ, CPU ~10-20 phút)
 #   ALIGN_FREEZE_LORA=1    bước căn chỉnh của w/nonovel khóa cả LoRA (đúng Step 1 của paper)
 #   WEAK_FOLDER=1          pseudo: dùng thêm ảnh ngoài annotations_ov_en/weak/weak_folder.jsonl (build_weak_set.py folder)
+#   PSEUDO_ARGS="--siglip --drop-unlabeled"   pseudo: cờ cho make_pseudo_boxes.py (SigLIP xác nhận box, bỏ ảnh thiếu pseudo)
 #   SMOKE=1                pseudo/s1l: train 40 iter để kiểm tra, không đánh giá
 set -euo pipefail
 ulimit -n 65535 2>/dev/null || ulimit -n 4096
@@ -78,7 +79,8 @@ pseudo)
     SRC+=(--src folder "$WK/weak_folder.jsonl" "$WK/instances_weak_folder.json" "$W/vifood54_ov_weak_preds_folder/preds.pkl")
   fi
   # 3) chọn pseudo-box, ghép vào dữ liệu OV train, tính lại RFS / class dropout (CPU) + báo cáo chất lượng
-  python ../scripts/vifood54/weak/make_pseudo_boxes.py "${SRC[@]}" --oracle "$WK/weak_novel_oracle.jsonl"
+  # PSEUDO_ARGS: cờ thêm cho bước chọn pseudo-box, vd "--siglip --drop-unlabeled" (C1-C3)
+  python ../scripts/vifood54/weak/make_pseudo_boxes.py "${SRC[@]}" --oracle "$WK/weak_novel_oracle.jsonl" ${PSEUDO_ARGS:-}
   # 4) train như OV-S1-EN (MM-GDINO, 16k iter) trên dữ liệu có pseudo-box, 5) test
   SP=$W/vifood54_ov_s1p_od_en
   train configs/grounding_dino_swin_t_vifood54_ov_s1p_od_en.py "$SP"

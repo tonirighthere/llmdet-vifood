@@ -1,0 +1,19 @@
+loading annotations into memory...
+Done (t=0.00s)
+creating index...
+index created!
+0. goc                                                     AP_novel 0.377 (AP50 0.473, AR100 0.822) | AP_base 0.376
+1. chi giu lop co trong anh (tran chon lop muc anh)        AP_novel 0.561 (AP50 0.699, AR100 0.822) | AP_base 0.588
+   so box khac nhau / anh: 47.41545893719807
+2. sua dung ten cho box trung GT (tran goi ten muc box)    AP_novel 0.608 (AP50 0.770, AR100 0.863) | AP_base 0.651
+
+lop novel | #GT | co box IoU>=0.5 (bat ky diem) | box do diem>=0.3 | ten top-1 dung | ten novel trong top-3 | bi goi thanh (top-1)
+pyramid rice dumpling  |  15 | 1.00 | 0.73 | 0.67 | 0.67 | [('square rice cake', 3), ('tapioca dumplings', 1), ('sea snails', 1)]
+pia pastry             |  33 | 1.00 | 1.00 | 0.91 | 0.91 | [('mini savory pancakes', 3), ('pia pastry', 0)]
+cao lau noodles        |  29 | 1.00 | 0.76 | 0.24 | 0.69 | [('quang noodles', 10), ('other dish', 5), ('oyster', 3)]
+broken rice            |  13 | 1.00 | 0.08 | 0.38 | 0.46 | [('other dish', 2), ('roast pork', 1), ('shredded salad', 1)]
+fermented pork         |  42 | 1.00 | 0.81 | 0.38 | 0.81 | [('square rice cake', 14), ('fresh spring rolls', 9), ('vietnamese pork ham', 3)]
+crab soup              |  11 | 1.00 | 0.82 | 0.82 | 0.82 | [('hu tieu noodles', 1), ('pork offal congee', 1), ('crab soup', 0)]
+sea snails             |  20 | 1.00 | 0.55 | 0.65 | 1.00 | [('cylindrical rice cake', 5), ('boiled vegetables', 1), ('steamed rice cakes', 1)]
+fried dough sticks     |  12 | 1.00 | 0.67 | 0.50 | 0.67 | [('fried spring rolls', 2), ('pork offal congee', 2), ('other dish', 1)]
+TONG                   | 175 | 1.00 | 0.74 | 0.55 | 0.78

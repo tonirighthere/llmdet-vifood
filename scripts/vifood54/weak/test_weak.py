@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'baselines'))
 from build_weak_set import dhash, hamming_min  # noqa: E402
-from make_pseudo_boxes import Params, cluster_preds, iou_matrix, match_stats, select_pseudo  # noqa: E402
+from make_pseudo_boxes import Params, cluster_preds, contain_frac, iou_matrix, match_stats, select_pseudo  # noqa: E402
 
 B = lambda *v: np.array(v, dtype=np.float64)  # noqa: E731
 
@@ -91,6 +91,27 @@ def test_yolo_line() -> None:
     from make_yolo_data import yolo_line
     assert yolo_line(3, [100, 50, 300, 250], 400, 500) == '3 0.500000 0.300000 0.500000 0.400000'
     assert yolo_line(0, [-5, -5, 50, 50], 100, 100).startswith('0 0.250000 0.250000 0.500000')
+
+
+def test_select_siglip() -> None:
+    # 3 cụm: A (điểm 0.6, SigLIP nói lớp 7), B (0.5, SigLIP top-1 = 3 = nhãn ảnh), C (0.4, top-1 = 3, nằm trong B)
+    # D (0.3, top-1 = 3, tách biệt). Nhãn ảnh = 3 -> A bị loại (3 không trong top-1 khi sig_topk=1), chọn B, thêm D, bỏ C.
+    boxes = np.array([[0, 0, 50, 50], [100, 100, 200, 200], [110, 110, 150, 150], [300, 300, 360, 360]], float)
+    scores = np.array([0.6, 0.5, 0.4, 0.3])
+    labels = np.array([7, 3, 3, 3])
+    P = np.full((4, 10), 0.01)
+    P[0, 7] = 0.9; P[1, 3] = 0.8; P[2, 3] = 0.7; P[3, 3] = 0.6
+    lut = {tuple(b): P[i] for i, b in enumerate(boxes)}
+    sig = lambda cands: np.stack([lut[tuple(c.box)] for c in cands])
+    prm = Params(sig_topk=1, abs_thr=0.25)
+    sel, _, st = select_pseudo(boxes, scores, labels, np.zeros((0, 4)), [3], set(range(10)) - {3}, prm, sig=sig)
+    got = sorted(tuple(b) for b, _, _ in sel)
+    assert st == 'ok' and got == [(100, 100, 200, 200), (300, 300, 360, 360)], (st, got)
+    assert all(l == 3 for _, l, _ in sel)
+    assert abs(contain_frac(boxes[1], boxes[2]) - 1.0) < 1e-9
+    # SigLIP không xếp nhãn ảnh vào top-k của cụm nào -> bỏ ảnh
+    sel, _, st = select_pseudo(boxes[:1], scores[:1], labels[:1], np.zeros((0, 4)), [3], set(), prm, sig=sig)
+    assert sel == [] and 'SigLIP' in st
 
 
 if __name__ == '__main__':
