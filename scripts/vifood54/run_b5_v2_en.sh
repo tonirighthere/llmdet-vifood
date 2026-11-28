@@ -5,6 +5,11 @@
 #   tmux new -d -s training 'bash scripts/vifood54/run_b5_v2_en.sh 2>&1 | tee llmdet_vietnamese_food/work_dirs/vifood54_b5_v2_en.log'
 #   SMOKE=1 bash scripts/vifood54/run_b5_v2_en.sh   # 40 iter mỗi bước: kiểm tra VRAM batch 2 và loss LLM, không đánh giá
 #   bash scripts/vifood54/run_b5_v2_en.sh b         # B5b: caption v2 (caption_v2.py -> attach --suffix _lmm_v2); mặc định 'a' = caption hiện tại
+# Biến thể kiểm tra lại nhánh LLM (28/11, xem sessions/PLAN_LLM_RETEST.md), kết hợp tự do:
+#   ALIGN_FREEZE_LORA=1  khóa LoRA ở bước căn chỉnh (đúng Step 1 của paper: chỉ connector/cross-attn học)
+#   LR_FIX=1             tắt auto_scale_lr ở cả 2 bước -> lr hiệu dụng = lr danh nghĩa (cao hơn ~8 lần so với B5b)
+#   SEED=<n>             đổi seed bước 2 (bước căn chỉnh dùng chung giữa các seed)
+#   vd: ALIGN_FREEZE_LORA=1 LR_FIX=1 bash scripts/vifood54/run_b5_v2_en.sh b   -> B5b_fl_lr, so với đối chứng B3b_EN_lr
 set -euo pipefail
 ulimit -n 65535 2>/dev/null || ulimit -n 4096  # CIFS: "Too many open files"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -23,25 +28,36 @@ esac
 TAG=B5${VARIANT}
 S1=$W/vifood54_b5_align_en   # bước căn chỉnh dùng chung cho a và b (caption hiện tại)
 best() { ls "$1"/best_coco_bbox_mAP_iter_*.pth 2>/dev/null | head -1; }
+SUF=$([ "$VARIANT" = a ] && echo "" || echo "b")
+BASE_SUF=$SUF
+AO=(); XO=()   # cfg-options thêm cho bước căn chỉnh (AO) và bước 2 (XO)
+if [ -n "${ALIGN_FREEZE_LORA:-}" ]; then S1=${S1}_frozenlora; S2=${S2}_frozenlora; TAG=${TAG}_fl; SUF=${SUF}fl; AO+=(model.freeze_lora=True); fi
+if [ -n "${LR_FIX:-}" ]; then
+  S1=${S1}_lrfix; S2=${S2}_lrfix; TAG=${TAG}_lr; SUF=${SUF}lr
+  AO+=(auto_scale_lr.enable=False); XO+=(auto_scale_lr.enable=False)
+fi
+if [ -n "${SEED:-}" ]; then S2=${S2}_s$SEED; TAG=${TAG}_s$SEED; SUF=${SUF}s$SEED; XO+=(randomness.seed=$SEED); fi
+AOPT=(); [ ${#AO[@]} -gt 0 ] && AOPT=(--cfg-options "${AO[@]}")
+echo "run: TAG=$TAG  S1=$S1  S2=$S2  align-opts=[${AO[*]-}]  step2-opts=[${XO[*]-}]"
 
 [ -f "$A/train_vg_cap_rfs_lmm.jsonl" ] || { echo "thiếu *_lmm.jsonl -> python scripts/vifood54/captions/build_lmm_en.py"; exit 1; }
 [ -f "$A/$LMM" ] || { echo "thiếu $LMM -> VIFOOD_LANG=en python scripts/vifood54/captions/vlm_captions.py attach --suffix _lmm_v2"; exit 1; }
 
 if [ "${SMOKE:-0}" = 1 ]; then
   O=(train_cfg.max_iters=40 train_cfg.val_interval=40 default_hooks.logger.interval=5 default_hooks.checkpoint.interval=40)
-  python mmdet_train.py "$ALIGN_CFG" --work-dir "${S1}_smoke" --amp --cfg-options "${O[@]}"
-  python mmdet_train.py "$B5_CFG" --work-dir "${S2}_smoke" --amp --cfg-options "${O[@]}" load_from="${S1}_smoke/iter_40.pth"
+  python mmdet_train.py "$ALIGN_CFG" --work-dir "${S1}_smoke" --amp --cfg-options "${O[@]}" ${AO[@]+"${AO[@]}"}
+  python mmdet_train.py "$B5_CFG" --work-dir "${S2}_smoke" --amp --cfg-options "${O[@]}" load_from="${S1}_smoke/iter_40.pth" \
+    ${XO[@]+"${XO[@]}"}
   echo "SMOKE xong: xem memory và loss_lmm_image / d1.loss_lmm_region trong log của ${S1}_smoke, ${S2}_smoke"; exit 0
 fi
 
 # ── bước 1: căn chỉnh (detector không đổi) ──
-# ALIGN_FREEZE_LORA=1: khóa cả LoRA ở bước căn chỉnh (đúng Step 1 của paper), lưu sang thư mục riêng
-[ -n "${ALIGN_FREEZE_LORA:-}" ] && S1=${S1}_frozenlora && S2=${S2}_frozenlora && TAG=${TAG}_fl
-[ -f "$S1/iter_2000.pth" ] || python mmdet_train.py "$ALIGN_CFG" --work-dir "$S1" --amp ${ALIGN_FREEZE_LORA:+--cfg-options model.freeze_lora=True}
+[ -f "$S1/iter_2000.pth" ] || python mmdet_train.py "$ALIGN_CFG" --work-dir "$S1" --amp ${AOPT[@]+"${AOPT[@]}"}
 # ── bước 2: train chung grounding + 2 loss LLM ──
+# load_from truyền tường minh: config ghi cứng work_dirs/vifood54_b5_align_en, sai khi S1 là biến thể (_frozenlora/_lrfix)
 [ -f "$S2/iter_8000.pth" ] || python mmdet_train.py "$B5_CFG" --work-dir "$S2" --amp \
+  --cfg-options load_from="$S1/iter_2000.pth" ${XO[@]+"${XO[@]}"} \
   || echo "!! bước 2 dừng sớm, dùng checkpoint đã lưu"
-SUF=$([ "$VARIANT" = a ] && echo "" || echo "b")
 # ── chọn checkpoint theo L2 R@1 grounding trên VAL (như run_b5ft_en.sh): mAP val không phản ánh grounding câu ──
 VMODELS=()
 for it in 4000 5000 6000 7000 8000; do   # trước 4000 chưa đáng chọn
@@ -69,6 +85,8 @@ LAST=$(ls -t "$S2"/iter_*.pth | head -1)
 echo "best (L2 R@1 val, iter $BEST_IT) = $BEST ; last = $LAST"
 
 MODELS=(--model B3b_EN="$(best $W/vifood54_b3b_ft_en)")
+CTL=$W/vifood54_b3b_ft_en_lrfix   # đối chứng không LLM cùng lr (run_llm_retest_en.sh ctl)
+[ -n "$(best $CTL)" ] && MODELS+=(--model B3b_EN_lr="$(best $CTL)")
 [ -f $W/vifood54_b5_lmm_en/best_det.pth ] && MODELS+=(--model B5_EN_v1=$W/vifood54_b5_lmm_en/best_det.pth)
 PREDS=(--pred B1_EN=llmdet_vietnamese_food/$W/vifood54_en_test_b1/preds.pkl
        --pred B3b_EN=llmdet_vietnamese_food/$W/vifood54_en_test_b3b/preds.pkl)
@@ -79,9 +97,13 @@ if [ "$VARIANT" = b ]; then  # đặt B5a cạnh B5b nếu đã chạy
     [ -f $W/vifood54_en_test_b5v2_$k/preds.pkl ] && PREDS+=(--pred B5a_$k=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2_$k/preds.pkl) || true
   done
 fi
-if [ -n "${ALIGN_FREEZE_LORA:-}" ]; then  # đặt bản căn chỉnh thường cạnh bản khóa LoRA
-  [ -f $W/vifood54_en_test_b5v2${SUF}_best/preds.pkl ] && PREDS+=(--pred B5${VARIANT}_best=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2${SUF}_best/preds.pkl) || true
-  SUF=${SUF}fl
+if [ "$SUF" != "$BASE_SUF" ]; then  # đặt bản gốc (B5a/B5b) cạnh biến thể
+  [ -f $W/vifood54_en_test_b5v2${BASE_SUF}_best/preds.pkl ] && PREDS+=(--pred B5${VARIANT}_best=llmdet_vietnamese_food/$W/vifood54_en_test_b5v2${BASE_SUF}_best/preds.pkl) || true
+fi
+BASELINE=B3b_EN
+if [ -f $W/vifood54_en_test_b3b_lrfix/preds.pkl ]; then
+  PREDS+=(--pred B3b_EN_lr=llmdet_vietnamese_food/$W/vifood54_en_test_b3b_lrfix/preds.pkl)
+  [ -n "${LR_FIX:-}" ] && BASELINE=B3b_EN_lr   # biến thể lr đúng so với đối chứng cùng lr
 fi
 for x in "best $BEST" "last $LAST"; do
   set -- $x
@@ -98,5 +120,5 @@ PYTHONPATH=. python ../scripts/vifood54/eval_grounding.py --lang en --config "$T
 
 cd "$ROOT"
 python scripts/vifood54/analyze_eval.py --gt "$A/instances_test.json" "${PREDS[@]}" \
-  --baseline B3b_EN --out grounding_data/vifood54/EVAL_EN_B5V2${SUF^^}.md --bootstrap "${BOOTSTRAP:-300}"
-echo "XONG: EVAL_EN_B5V2${SUF^^}.md (mAP + CI + so ghép cặp với B3b-EN + AP theo tần suất lớp), EVAL_GROUNDING_EN_B5V2${SUF^^}.md"
+  --baseline "$BASELINE" --out grounding_data/vifood54/EVAL_EN_B5V2${SUF^^}.md --bootstrap "${BOOTSTRAP:-300}"
+echo "XONG: EVAL_EN_B5V2${SUF^^}.md (mAP + CI + so ghép cặp với $BASELINE + AP theo tần suất lớp), EVAL_GROUNDING_EN_B5V2${SUF^^}.md"
