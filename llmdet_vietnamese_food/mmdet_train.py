@@ -102,6 +102,34 @@ def main():
     elif args.resume is not None:
         cfg.resume = True
         cfg.load_from = args.resume
+    elif os.environ.get('AUTO_RESUME') == '1':
+        # Đặt bởi scripts/vifood54/gpu_polite.py: job bị dừng để nhường GPU rồi chạy lại.
+        # work_dir đã có checkpoint -> tiếp tục từ đó (optimizer, iter, scheduler), không train lại từ đầu.
+        # Job có thể bị dừng đúng lúc đang ghi checkpoint -> file cụt: chỉ nhận checkpoint đọc được (zip đủ central
+        # directory), lùi dần về iter_*.pth trước đó.
+        import glob
+        import re
+        import zipfile
+
+        def _ok(p):
+            try:
+                with zipfile.ZipFile(p) as z:
+                    return len(z.namelist()) > 0
+            except Exception:
+                return False
+
+        lc = osp.join(cfg.work_dir, 'last_checkpoint')
+        cands = [open(lc).read().strip()] if osp.isfile(lc) else []
+        cands += sorted(glob.glob(osp.join(cfg.work_dir, 'iter_*.pth')),
+                        key=lambda p: -int(re.findall(r'iter_(\d+)\.pth$', p)[0]))
+        for ck in cands:
+            if ck and osp.isfile(ck):
+                if _ok(ck):
+                    cfg.resume = True
+                    cfg.load_from = ck
+                    print(f'AUTO_RESUME: tiếp tục từ {ck}', flush=True)
+                    break
+                print(f'AUTO_RESUME: bỏ qua checkpoint hỏng {ck}', flush=True)
 
     # build the runner from config
     if 'runner_type' not in cfg:

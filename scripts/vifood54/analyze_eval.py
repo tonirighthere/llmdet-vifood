@@ -83,7 +83,11 @@ def freq_groups(tax_path, cat_ids, rare_max, freq_min):
 
 
 def load_dets(path):
-    """preds.pkl -> list COCO detections (bbox xywh, category_id = label)."""
+    """preds.pkl -> list COCO detections (bbox xywh, category_id = label).
+    File .json: đã là list COCO detections (vd ov_siglip_rescore.py --save v3:<file>.json) -> đọc thẳng."""
+    if path.endswith('.json'):
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
     with open(path, 'rb') as f:
         preds = pickle.load(f)
     dets = []
