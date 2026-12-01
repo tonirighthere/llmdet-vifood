@@ -3,7 +3,7 @@
 Mục đích: cung cấp số liệu và nội dung để cập nhật báo cáo gốc (luận văn ViFood-54). Mọi số là AP trên
 `instances_test.json` (414 ảnh, 1898 box, 54 lớp, prompt tên tiếng Anh), 1 seed, trừ khi ghi khác.
 Đã đủ số: CI tập đóng (mục 4.1b), seed 2 (mục 6), OV với learning rate đúng (mục 5.2), CI ghép cặp cho OV
-(mục 5.3), SigLIP (mục 5.4), B1-EN-lr (mục 4, 5.2). Còn chờ: CI của B1-EN-lr (mục 7).
+(mục 5.3), SigLIP (mục 5.4), B1-EN-lr (mục 4, 5.2). Không còn mục chờ.
 
 ---
 
@@ -21,10 +21,10 @@ Bốn kết luận, mỗi kết luận dựa trên một cặp so sánh công b�
 
 | # | Kết luận | Cặp so sánh | Số |
 |---|---|---|---|
-| 1 | Learning rate là yếu tố ảnh hưởng lớn nhất | B1-EN-lr so với B1-EN | mAP 0,384 → **0,520** |
+| 1 | Learning rate là yếu tố ảnh hưởng lớn nhất | B1-EN-lr so với B1-EN | mAP 0,384 → **0,520** (+0,136 [+0,113; +0,162]) |
 | 2 | Caption VG không đổi mAP theo tên món, nhưng tăng mạnh grounding theo câu mô tả; learning rate đúng không thay được caption | B3b-EN so với B1-EN (cùng learning rate cũ); B1-EN-lr làm đối chứng | mAP +0,003 (CI chứa 0); L2 R@1 0,612 → **0,830**; B1-EN-lr chỉ 0,639 |
 | 3 | LLM không giúp, còn giảm nhẹ | B5b-fl-lr so với B3b-EN-lr (cùng learning rate đúng) | −0,016 [−0,027; −0,006] |
-| 4 | Pseudo-box giúp lớp novel, đạt ~94% trần; SigLIP cộng dồn thêm | OV-S1P-EN-lr so với OV-S1-EN-lr và B1-EN-lr\*; SigLIP: OV-S1P-EN + SigLIP so với OV-S1P-EN (learning rate cũ) | AP_novel 0,071 → **0,556** (trần 0,593); SigLIP +0,185 [+0,133; +0,242] |
+| 4 | Pseudo-box giúp lớp novel, đạt ~94% trần; SigLIP cộng dồn thêm | OV-S1P-EN-lr so với OV-S1-EN-lr và B1-EN-lr\*; SigLIP: OV-S1P-EN + SigLIP so với OV-S1P-EN (learning rate cũ) | AP_novel 0,071 → **0,556**; trần 0,593, chênh +0,033 [−0,005; +0,069]; SigLIP +0,185 [+0,133; +0,242] |
 
 Đọc đúng dòng B1-EN-lr (0,520) > B3b-EN-lr (0,438) > B5b-fl-lr (0,422): B3b và B5b khởi tạo từ B1-EN cũ (train với
 learning rate ×0,125), còn B1-EN-lr train từ MM-GDINO với learning rate đúng. Đây **không** phải so sánh phương pháp.
@@ -54,7 +54,8 @@ Kết luận 2 và 3 lấy từ các cặp cùng điểm xuất phát ở trên.
 7. **Learning rate đúng chỉ tăng lớp base, không tự tăng lớp novel.** AP_base của đối chứng tăng từ 0,372 lên 0,527,
    nhưng AP_novel giữ ở mức thấp (0,090 → 0,071). Lớp novel chỉ tăng khi có pseudo-box.
 8. **Trần đúng cho OV-lr là B1-EN-lr\*** (cùng công thức với OV, có box novel): AP_novel 0,593. OV-S1P-EN-lr đạt
-   0,556, tức **khoảng 94% trần** mà không thấy box novel thật nào. B3b-EN-lr\* không dùng làm trần được, vì nó train
+   0,556, tức **khoảng 94% trần** mà không thấy box novel thật nào; chênh lệch với trần +0,033 [−0,005; +0,069],
+   chưa phân biệt được. B3b-EN-lr\* không dùng làm trần được, vì nó train
    thêm từ B1-EN vốn train với learning rate ×0,125.
 9. **Caption VG có ích cho grounding, không cho mAP theo tên món.** Cùng learning rate cũ, cùng điểm xuất phát: B3b-EN
    so với B1-EN có mAP +0,003 (chưa phân biệt được), nhưng grounding câu mô tả L2 R@1 tăng từ 0,612 lên 0,830.
@@ -162,11 +163,11 @@ B5b cũ có CI 95% 0,376–0,435. So với B3b-EN: +0,002 [−0,004; +0,007], ch
 | **R3b: B5b-fl-lr (chọn theo val) − B3b-EN-lr** | **−0,016** | **−0,027 … −0,006** | 0,00 | **thấp hơn** |
 | B5b-fl-lr (checkpoint cuối) − B3b-EN-lr | −0,011 | −0,020 … −0,002 | 0,01 | thấp hơn |
 | B5b-fl-lr − B3b-EN (learning rate cũ) | +0,035 | +0,023 … +0,049 | 1,00 | cao hơn (do learning rate, không phải LLM) |
-| **L3: B1-EN-lr − B1-EN** | **+0,136** | đang chạy | | **cao hơn** (cùng công thức, chỉ khác learning rate) |
-| B3b-EN-lr − B1-EN-lr | −0,082 | đang chạy | | khác điểm xuất phát, không dùng để kết luận về caption |
+| **L3: B1-EN-lr − B1-EN** | **+0,136** | **+0,113 … +0,162** | 1,00 | **cao hơn rõ** (cùng công thức, chỉ khác learning rate) |
+| B3b-EN-lr − B1-EN-lr | −0,082 | −0,106 … −0,060 | 0,00 | thấp hơn (khác điểm xuất phát, không dùng để kết luận về caption) |
 
 Cách đọc cho báo cáo:
-- Lỗi learning rate: mức tăng +0,051 có CI không chứa 0, là kết quả chắc nhất của đợt này.
+- Lỗi learning rate: mức tăng có CI cách xa 0 ở cả B1 (+0,136 [+0,113; +0,162]) lẫn B3b (+0,051), là kết quả chắc nhất của đợt này.
 - LLM: khi cùng learning rate đúng, thêm bước LMM làm **giảm** mAP một chút và có ý nghĩa thống kê (CI không chứa 0), ở cả checkpoint chọn theo val lẫn checkpoint cuối. Kết luận "LLM không giúp cho detection tập đóng" có CI ủng hộ.
 - Khởi tạo LLMDet: CI chứa 0 nên chỉ nói "không giúp", không nói "làm giảm".
 - Tác dụng của caption VG lên mAP chỉ đo công bằng được ở learning rate cũ (B3b-EN − B1-EN, cùng điểm xuất phát):
@@ -305,8 +306,8 @@ iter 16000.
 - Pseudo-box giúp nhiều hơn khi train đủ: +0,496 AP_novel so với +0,297 ở learning rate cũ, và không làm giảm AP_base.
 - 7/8 lớp novel tăng so với bản cũ. broken rice tăng nhiều nhất (0,091 → 0,497) dù pseudo-box của lớp này vẫn là bản
   precision 0,21. Riêng pia pastry giảm (0,751 → 0,678). Mức chênh theo lớp là 1 seed, chỉ nên mô tả xu hướng.
-- **OV-S1P-EN-lr đạt khoảng 94% AP_novel của trần** (0,556 / 0,593) mà không thấy box novel thật nào. mAP 54 lớp
-  ngang trần (0,525 so với 0,520). Ở learning rate cũ, tỉ lệ này là 79% (0,377 / 0,475 của B3b-EN\*).
+- **OV-S1P-EN-lr đạt khoảng 94% AP_novel của trần** (0,556 / 0,593) mà không thấy box novel thật nào. Chênh lệch
+  với trần +0,033 [−0,005; +0,069] chưa phân biệt được (mục 5.3). mAP 54 lớp ngang trần (0,525 so với 0,520). Ở learning rate cũ, tỉ lệ này là 79% (0,377 / 0,475 của B3b-EN\*).
 - Trần là B1-EN-lr\*, vì OV-S1 dùng y hệt công thức B1 (khởi tạo MM-GDINO, lr 5e-5), chỉ bỏ box 8 lớp novel. Không
   dùng B3b-EN-lr\* làm trần: nó train thêm từ B1-EN vốn train với learning rate ×0,125.
 - Trần dừng ở iter 10000 (chưa giảm learning rate), còn OV train đủ 16000 iter. Trần train đủ có thể cao hơn, nên ghi
@@ -339,14 +340,21 @@ Mốc OV-S1-EN-lr (cùng learning rate đúng):
 | **OV-S1P-EN-lr** | **+0,496 (+0,426 … +0,569)** | −0,006 (−0,025 … +0,012) |
 | OV-S1-EN (learning rate cũ) | +0,022 (−0,012 … +0,060) | −0,155 (−0,181 … −0,131) |
 
-Mốc OV-S1P-EN-lr so với trần B1-EN-lr\*: đang chạy (`ov_night/EVAL_OV_EN_lr_vs_OV_S1P_EN_lr.md`).
+Mốc OV-S1P-EN-lr (so với trần cùng learning rate):
+
+| Mô hình | Δ AP_novel (CI 95%) | P(Δ > 0) | Δ AP_base (CI 95%) |
+|---|---|---|---|
+| B1-EN-lr\* (trần, có box novel thật) | +0,033 (−0,005 … +0,069) | 0,95 | −0,012 (−0,035 … +0,005) |
+
+Trần cao hơn OV-S1P-EN-lr khoảng 0,03 AP_novel, nhưng CI của chênh lệch chứa 0 (sát biên): với 175 box novel test,
+chưa phân biệt được pseudo-box với box người vẽ.
 
 - Pseudo-box tăng AP_novel rõ ở cả hai mức learning rate, và không làm giảm AP_base ở mức có ý nghĩa.
 - Seed 2 và bản gốc A đều không phân biệt được với dòng chính về AP_novel.
 - Bootstrap 300 lần (OV) ít hơn tập đóng (1000 lần) vì `eval_ov.py` chạy đơn luồng. Các kết luận trên đều có CI cách 0
   xa hoặc chứa 0 rõ, nên số lần lấy mẫu không làm đổi kết luận.
 - Nguồn: `ov_night/EVAL_OV_EN_vs_OV_S1_EN.md`, `ov_night/EVAL_OV_EN_vs_OV_S1P_EN.md`,
-  `ov_night/EVAL_OV_EN_lr_vs_OV_S1_EN_lr.md`.
+  `ov_night/EVAL_OV_EN_lr_vs_OV_S1_EN_lr.md`, `ov_night/EVAL_OV_EN_lr_vs_OV_S1P_EN_lr.md`.
 
 ### 5.4 SigLIP
 
@@ -438,8 +446,7 @@ chứa 0.
 | Hạn chế | B1-EN-lr dừng ở iter 10000/16000, trước lần giảm learning rate, nên 0,520 và trần OV là cận dưới. Chưa đo được tác dụng của caption VG và LLM khi khởi tạo từ B1-EN-lr. Mỗi cấu hình 1 seed (trừ OV-S1P-EN có 2 seed). SigLIP chưa áp lên các bản learning rate đúng |
 | Hướng phát triển | Train lại toàn chuỗi với learning rate đúng: từ B1-EN-lr, so B3b với đối chứng chỉ train thêm OD cùng số iter, rồi B5b. OV vòng 2 (proxy split) |
 
-**Các mục còn chờ:**
-- CI tập đóng với mốc B1-EN-lr (mục 4.1b) và CI OV-S1P-EN-lr so với trần B1-EN-lr\* (mục 5.3): đang chạy.
+**Các mục còn chờ:** không còn. Các so sánh detection (tập đóng và OV) đều có CI ghép cặp; grounding (mục 4.3) chỉ có số điểm.
 
 ---
 
@@ -454,7 +461,7 @@ chứa 0.
 | B5b cũ | `grounding_data/vifood54/EVAL_EN_B5V2B.md`, `EVAL_GROUNDING_EN_B5V2B.md` |
 | Seed 2 | `grounding_data/vifood54/ov_night/EVAL_OV_EN_s2.md` |
 | OV learning rate đúng (L1, L2) | `grounding_data/vifood54/ov_night/EVAL_OV_EN_lr.md`, `EVAL_OV_EN_lr_vs_OV_S1_EN_lr.md` |
-| B1-EN-lr (L3) | `grounding_data/vifood54/EVAL_EN_B1LR.md`, `ov_night/EVAL_OV_EN_lr_b1.md`; `EVAL_GROUNDING_EN_B1LR.md`; đang chạy: `EVAL_LLM_RETEST_EN_vs_B1_EN_lr.md`, `ov_night/EVAL_OV_EN_lr_vs_OV_S1P_EN_lr.md` |
+| B1-EN-lr (L3) | `grounding_data/vifood54/EVAL_EN_B1LR.md`, `ov_night/EVAL_OV_EN_lr_b1.md`; `EVAL_GROUNDING_EN_B1LR.md`; `EVAL_LLM_RETEST_EN_vs_B1_EN_lr.md`, `ov_night/EVAL_OV_EN_lr_vs_OV_S1P_EN_lr.md` |
 | CI ghép cặp OV | `grounding_data/vifood54/ov_night/EVAL_OV_EN_vs_OV_S1_EN.md`, `EVAL_OV_EN_vs_OV_S1P_EN.md`, `EVAL_OV_SIGLIP_vs_OV_S1_EN.md`, `EVAL_OV_SIGLIP_vs_OV_S1P_EN.md` |
 | Log train | `llmdet_vietnamese_food/work_dirs/{vifood54_b1_llmdet_en, vifood54_ov_s1p_goc_od_en, vifood54_b3b_ft_en_lrfix, vifood54_b5_align_en_frozenlora_lrfix, vifood54_b5_lmm_en_v2b_frozenlora_lrfix, vifood54_ov_s1p_od_en_s2, vifood54_ov_s1p_od_en_lr, vifood54_ov_s1_od_en_lr, vifood54_b1_od_en_lr}/` |
 | Script learning rate đúng | `scripts/vifood54/run_ov_lr.sh`, `queue_3011b.sh`, `queue_0112.sh`, `queue_0112b.sh`, `eval_b1_lr.sh` |
