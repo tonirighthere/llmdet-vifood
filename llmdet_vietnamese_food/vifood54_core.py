@@ -37,11 +37,17 @@ from en_names import PROMPT_EN  # noqa: E402  tên lớp Việt -> tên Anh đư
 # detect() / ground() tự đổi tên Việt -> tên Anh (PROMPT_EN) rồi trả kết quả theo tên Việt.
 _W = os.path.join(HERE, 'work_dirs')
 _ALL_MODELS = {
-    'B3b-EN: OD + caption, prompt tiếng Anh (tốt nhất)': dict(
+    # learning rate đúng (tắt auto_scale_lr): bản dùng trong luận văn, xem sessions/2026-11-30_bao_cao_train_moi.md
+    'B3b-EN-lr: OD + caption, tìm món theo câu tốt nhất (mặc định)': dict(
+        ckpt=os.path.join(_W, 'vifood54_b3b_ft_en_lrfix/best_coco_bbox_mAP_iter_8000.pth'), config=CONFIG_EN, lang='en'),
+    'B1-EN-lr: chỉ OD, mAP cao nhất khi prompt là tên món': dict(
+        ckpt=os.path.join(_W, 'vifood54_b1_od_en_lr/best_coco_bbox_mAP_iter_10000.pth'), config=CONFIG_EN, lang='en'),
+    'B5b-EN-lr: OD + caption + giám sát LLM (LLMDet)': dict(
+        ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b_frozenlora_lrfix/best_det.pth'), config=CONFIG_EN, lang='en'),
+    # learning rate cũ (×0,125), giữ để so sánh
+    'B3b-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_b3b_ft_en/best_coco_bbox_mAP_iter_7000.pth'), config=CONFIG_EN, lang='en'),
-    'B5b-EN: OD + caption + giám sát LLM (LLMDet), prompt tiếng Anh': dict(
-        ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b/best_det.pth'), config=CONFIG_EN, lang='en'),
-    'B1-EN: OD + negative, prompt tiếng Anh': dict(
+    'B1-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_b1_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'B3b: OD + caption hình thái (tiếng Việt)': dict(
         ckpt=os.path.join(_W, 'vifood54_b3b_ft/best_coco_bbox_mAP_iter_6000.pth'), config=CONFIG, lang='vi'),
@@ -56,11 +62,15 @@ _ALL_MODELS = {
 MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or _ALL_MODELS
 
 # Mô hình open-vocabulary (tab "Món chưa từng học"): 8 lớp novel không có box nào lúc train.
-# Không đưa vào MODELS vì yếu hơn B3b-EN ở 46 lớp base.
+# Không đưa vào MODELS vì chúng không học box của 8 món novel.
 _ALL_OV_MODELS = {
-    'OV-S1P-EN: box base + pseudo-box món mới từ nhãn mức ảnh (OV giám sát yếu)': dict(
+    'OV-S1P-EN-lr: box base + pseudo-box món mới từ nhãn mức ảnh (OV giám sát yếu)': dict(
+        ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en_lr/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1-EN-lr: chỉ học 46 món base (OV chuẩn)': dict(
+        ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en_lr/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1P-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
-    'OV-S1-EN: chỉ học 46 món base (OV chuẩn)': dict(
+    'OV-S1-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
 }
 OV_MODELS = {k: v for k, v in _ALL_OV_MODELS.items() if os.path.exists(v['ckpt'])}

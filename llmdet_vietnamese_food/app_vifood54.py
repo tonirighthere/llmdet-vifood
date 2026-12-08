@@ -7,7 +7,7 @@ Demo ViFood-54 (Pha 6): Grounding DINO Swin-T fine-tune trên 54 món Việt.
   Tab 1  Nhận diện 54 món + dinh dưỡng: Gemini liệt kê món và viết caption hình thái, detector khoanh box
          cho từng tên món trong caption (caption sửa được, khoanh lại không gọi Gemini)
   Tab 2  Tìm món theo câu tiếng Việt ("tô phở ở bên trái và chén nước chấm có ớt")
-  Tab 3  Món chưa từng học (open-vocabulary): OV-S1P-EN / OV-S1-EN, trái = detector, phải = + SigLIP gọi lại tên
+  Tab 3  Món chưa từng học (open-vocabulary): OV-S1P-EN-lr / OV-S1-EN-lr, trái = detector, phải = + SigLIP gọi lại tên
   Tab 4  Kết quả thực nghiệm
   Tab 5  Từ điển 54 món & dinh dưỡng
 
@@ -199,7 +199,7 @@ def run_ov(image, thr, model_name):
     if image is None:
         return None, None, 'Hãy tải ảnh lên.', ''
     if not model_name:
-        return None, None, 'Máy này chưa có checkpoint OV (work_dirs/vifood54_ov_s1p_od_en, vifood54_ov_s1_od_en).', ''
+        return None, None, 'Máy này chưa có checkpoint OV (work_dirs/vifood54_ov_s1p_od_en_lr, vifood54_ov_s1_od_en_lr).', ''
     t0 = time.time()
     det, sig = core.detect_ov(image, model_name, thr)
     ms = (time.time() - t0) * 1000
@@ -225,47 +225,69 @@ xem lại từng box và gọi lại tên theo **tên + mô tả hình thái** c
 
 | Trên tập test (175 box món mới) | AP món mới | AP 46 món cũ |
 |---|---:|---:|
-| OV-S1-EN (chỉ học 46 món) | 0,090 | 0,372 |
-| OV-S1-EN + SigLIP | 0,414 | 0,482 |
-| OV-S1P-EN (thêm pseudo-box từ nhãn "ảnh có món X", không vẽ box) | 0,377 | 0,375 |
-| **OV-S1P-EN + SigLIP** | **0,564** | **0,476** |
-| *Trần: B3b-EN\\*, có box người vẽ cho cả 54 món* | *0,475* | *0,372* |
+| OV-S1-EN-lr (chỉ học 46 món) | 0,071 | 0,527 |
+| **OV-S1P-EN-lr** (thêm pseudo-box từ nhãn "ảnh có món X", không vẽ box) | **0,556** | 0,520 |
+| *Trần: B1-EN-lr\\*, có box người vẽ cho cả 54 món* | *0,593* | *0,507* |
+
+OV-S1P-EN-lr đạt khoảng 94% trần; chênh với trần +0,033 (CI 95% −0,005…+0,069), chưa phân biệt được.
+Tác dụng của SigLIP đo trên bản learning rate cũ: OV-S1-EN 0,090 → 0,414; OV-S1P-EN 0,377 → **0,564**
+(chưa đo trên bản learning rate đúng).
 """
 
 
 # ───────────────────────────── nội dung tĩnh ─────────────────────────────
 
 RESULTS_MD = """
-## Kết quả trên tập test ViFood-54 (414 ảnh, 1898 box, 54 lớp)
+## Kết quả trên tập test ViFood-54 (414 ảnh, 1898 box, 54 lớp, prompt tên tiếng Anh)
+
+Các run cũ train với learning rate thực tế chỉ bằng 1/8 dự định (`auto_scale_lr` với batch 2). Bảng chính dùng bản
+**learning rate đúng**; bản cũ giữ để so sánh phương pháp (mọi run cũ cùng mức learning rate).
 
 | Mô hình | Huấn luyện | mAP | AP50 | Tìm món trong câu L2 (R@1) |
 | :--- | :--- | :---: | :---: | :---: |
-| B0 | checkpoint gốc, không fine-tune | 0.015 | 0.020 | 0.302 |
-| B1-v2 | OD: tên lớp + negative | 0.315 | 0.394 | 0.363 |
-| B3 | OD + caption hình thái, từ đầu | 0.220 | 0.279 | 0.774 |
-| B3b | B1-v2 rồi fine-tune OD + caption | 0.323 | 0.405 | 0.663 |
-| B1-EN | như B1-v2, tên lớp tiếng Anh | 0.384 | 0.475 | 0.612 |
-| **B3b-EN** | B1-EN rồi fine-tune OD + caption tiếng Anh | **0.387** | **0.484** | **0.830** |
+| **B1-EN-lr** | chỉ OD (tên lớp + negative) | **0.520** | **0.638** | 0.639 |
+| **B3b-EN-lr** | B1-EN rồi OD + caption hình thái | 0.438 | 0.540 | **0.896** |
+| B5b-EN-lr | như B3b + giám sát LLM (LLMDet) | 0.422 | 0.521 | 0.897 |
+| *B1-EN (learning rate cũ)* | chỉ OD | *0.384* | *0.475* | *0.612* |
+| *B3b-EN (learning rate cũ)* | B1-EN rồi OD + caption | *0.387* | *0.484* | *0.830* |
+| *B0-EN* | checkpoint gốc, không fine-tune | *0.084* | *0.117* | – |
 
-- **Negative trong prompt** là yếu tố quyết định (0.015 → 0.315).
-- **Caption hình thái** (vị trí, số lượng, lượng từ, thuộc tính nhìn thấy) giúp tìm món trong câu tự nhiên gần gấp đôi;
-  fine-tune sau OD (B3b) giữ được mAP.
+- **Learning rate đúng** là thay đổi lớn nhất: B1 từ 0.384 lên 0.520 (CI 95% của hiệu +0.113…+0.162).
+- **Caption hình thái** không đổi mAP khi prompt là tên món (B3b-EN − B1-EN = +0.003), nhưng tăng mạnh khả năng tìm món
+  theo câu mô tả (L2 0.612 → 0.830). Train đúng learning rate mà không có caption (B1-EN-lr) vẫn chỉ đạt 0.639.
+- **Giám sát LLM** không giúp: B5b-EN-lr thấp hơn B3b-EN-lr 0.016 mAP (CI −0.027…−0.006), tìm món theo câu ngang nhau.
+- B1-EN-lr > B3b-EN-lr không phải so sánh phương pháp: B3b khởi tạo từ B1-EN cũ, còn B1-EN-lr train từ đầu với
+  learning rate đúng.
 - **Từ hương vị** ("thơm ngon", "đậm đà"...) chèn vào câu không đổi kết quả (±0.01): model chỉ dựa vào cái nhìn thấy.
 - **Open-vocabulary** (46 món học / 8 món không có box nào lúc train, prompt đủ 54 tên tiếng Anh):
 
   | Mô hình | AP món mới | AP 46 món cũ |
   | :--- | :---: | :---: |
-  | B0-EN (zero-shot) | 0.031 | 0.093 |
-  | OV-S1-EN (chỉ học 46 món) | 0.090 | 0.372 |
+  | OV-S1-EN-lr (chỉ học 46 món) | 0.071 | 0.527 |
+  | **OV-S1P-EN-lr** (+ pseudo-box từ nhãn mức ảnh, OV giám sát yếu) | **0.556** | 0.520 |
+  | *B1-EN-lr\\* (có box người vẽ cả 54 món, trần)* | *0.593* | *0.507* |
+  | OV-S1-EN (learning rate cũ) | 0.090 | 0.372 |
   | OV-S1-EN + SigLIP gọi lại tên | 0.414 | 0.482 |
-  | OV-S1P-EN (+ pseudo-box từ nhãn mức ảnh, OV giám sát yếu) | 0.377 | 0.375 |
+  | OV-S1P-EN (learning rate cũ) | 0.377 | 0.376 |
   | **OV-S1P-EN + SigLIP** | **0.564** | **0.476** |
-  | *B3b-EN\\* (có box người vẽ cả 54 món, trần)* | *0.475* | *0.372* |
 
-  Pseudo-box: +0.297 AP món mới so với OV-S1-EN (bootstrap CI 95% +0.23…+0.36), AP món cũ không đổi. Lỗi chính của
-  OV-S1-EN là **gọi sai tên** (box đúng chỗ nhưng tên top-1 đúng chỉ 5%), pseudo-box nâng lên 55%.
+  Pseudo-box: +0.496 AP món mới so với OV-S1-EN-lr (CI 95% +0.43…+0.57), AP món cũ không đổi, đạt khoảng 94% trần.
+  Learning rate đúng một mình không giúp món mới (0.090 → 0.071). Lỗi chính của OV-S1-EN là **gọi sai tên** (box đúng
+  chỗ nhưng tên top-1 đúng chỉ 5%); SigLIP gọi lại tên sửa được phần lớn lỗi này.
 
-Chi tiết: `grounding_data/vifood54/EVAL_*.md`, `sessions/PLAN_VIFOOD54.md`.
+<details><summary>Các run tiếng Việt (learning rate cũ)</summary>
+
+| Mô hình | Huấn luyện | mAP | AP50 | L2 (R@1) |
+| :--- | :--- | :---: | :---: | :---: |
+| B0 | checkpoint gốc, không fine-tune | 0.015 | 0.020 | 0.302 |
+| B1-v2 | OD: tên lớp + negative | 0.315 | 0.394 | 0.363 |
+| B3 | OD + caption hình thái, từ đầu | 0.220 | 0.279 | 0.774 |
+| B3b | B1-v2 rồi fine-tune OD + caption | 0.323 | 0.405 | 0.663 |
+
+**Negative trong prompt** là yếu tố quyết định (0.015 → 0.315).
+</details>
+
+Chi tiết: `sessions/2026-11-30_bao_cao_train_moi.md`, `grounding_data/vifood54/EVAL_*.md`.
 """
 
 
