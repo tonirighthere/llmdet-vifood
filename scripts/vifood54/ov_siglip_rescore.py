@@ -93,7 +93,8 @@ def main():
     p.add_argument('--topb', type=int, default=40)
     p.add_argument('--base-only', action='store_true')
     p.add_argument('--out', default=None, help='file .md để nối thêm dòng kết quả')
-    p.add_argument('--save', default=None, help='lưu dets của biến thể này ra json (vd v2:path.json)')
+    p.add_argument('--save', action='append', default=[],
+                   help='lưu dets của biến thể ra json, lặp được (vd --save v2:a.json --save goc:b.json)')
     a = p.parse_args()
 
     novel = set(json.load(open(a.ov))['novel_ids'])
@@ -119,9 +120,10 @@ def main():
             n, al = ap(gt, ds, nov), ap(gt, ds, cats)
             rows.append(f'| {a.name} | {a.text} | {k} | {n[0]:.3f} (AP50 {n[1]:.3f}) | {b[0]:.3f} | {al[0]:.3f} |')
         print(rows[-1], flush=True)
-    if a.save:
-        k, path = a.save.split(':', 1)
-        json.dump(res[k], open(path, 'w'))
+    for spec in a.save:
+        k, path = spec.split(':', 1)
+        with open(path, 'w') as f:
+            json.dump([{**d, 'image_id': int(d['image_id']), 'category_id': int(d['category_id'])} for d in res[k]], f)
     if a.out:
         new = not os.path.exists(a.out)
         with open(a.out, 'a', encoding='utf-8') as f:

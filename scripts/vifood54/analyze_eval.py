@@ -125,6 +125,11 @@ def per_class_ap(ev, cat_ids):
 _BOOT = {}  # gt + dự đoán theo ảnh của mô hình đang bootstrap; tiến trình con (fork) đọc lại, không phải pickle
 
 
+def _boot_init(gt, by_img) -> None:
+    """Khởi tạo tiến trình con khi không có fork (Windows / macOS: spawn): nhận gt + dự đoán qua pickle một lần."""
+    _BOOT.update(gt=gt, by_img=by_img)
+
+
 def _boot_one(pick):
     """mAP trên một mẫu ảnh lấy có hoàn lại (đổi id để ảnh lặp được tính riêng)."""
     gt, by_img = _BOOT['gt'], _BOOT['by_img']
@@ -152,8 +157,13 @@ def bootstrap_map(gt, dets, n, seed, workers=1):
     picks = [rng.choice(img_ids, size=len(img_ids), replace=True) for _ in range(n)]
     _BOOT.update(gt=gt, by_img=by_img)
     if workers > 1:
-        with multiprocessing.get_context('fork').Pool(workers) as pool:
-            vals = pool.map(_boot_one, picks, chunksize=1)
+        if 'fork' in multiprocessing.get_all_start_methods():
+            with multiprocessing.get_context('fork').Pool(workers) as pool:
+                vals = pool.map(_boot_one, picks, chunksize=1)
+        else:  # Windows: spawn -> truyền gt/by_img qua initializer
+            with multiprocessing.get_context('spawn').Pool(workers, initializer=_boot_init,
+                                                           initargs=(gt, by_img)) as pool:
+                vals = pool.map(_boot_one, picks, chunksize=4)
     else:
         vals = [_boot_one(p) for p in picks]
     return np.asarray(vals)  # cùng seed -> mọi mô hình dùng CÙNG các mẫu ảnh -> so ghép cặp được

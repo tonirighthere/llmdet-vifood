@@ -2,6 +2,8 @@
 
 Ngày lập: 28/11/2026. Máy: server 191, 1 × RTX 3090 24 GB. Script: `scripts/vifood54/run_llm_retest_en.sh`.
 
+> **Lịch chạy thực tế theo `sessions/PLAN_0712.md`** (G1 = R1, G2 = R2, F = B1-EN lr đúng, G4 = R4 `b5fl`). R3 (cặp lr đúng có/không LLM) không nằm trong lịch tới 7/12. Khi ổ đầy đặt `LEAN_CKPT=1`.
+
 ## 1. Vì sao phải chạy lại
 
 Kết quả hiện có (B5b: Δ mAP +0,002, CI [−0,004; +0,007] so với B3b-EN; OV-W: AP_novel 0,089 so với 0,090) mới cho thấy

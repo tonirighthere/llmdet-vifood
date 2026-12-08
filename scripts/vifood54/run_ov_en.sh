@@ -13,6 +13,16 @@
 #   WEAK_FOLDER=1          pseudo: dùng thêm ảnh ngoài annotations_ov_en/weak/weak_folder.jsonl (build_weak_set.py folder)
 #   PSEUDO_ARGS="--siglip --drop-unlabeled"   pseudo: cờ cho make_pseudo_boxes.py (SigLIP xác nhận box, bỏ ảnh thiếu pseudo)
 #   SMOKE=1                pseudo/s1l: train 40 iter để kiểm tra, không đánh giá
+#   PTAG=<tên>             pseudo: tách biến thể ra thư mục riêng (vifood54_ov_s1p_<tên>_od_en, test s1p_<tên>,
+#                          PSEUDO_REPORT_<tên>.md, bản sao dữ liệu pseudo ở annotations_ov_en/pseudo_<tên>/).
+#                          KHÔNG đặt PTAG = chạy lại đúng OV-S1P-EN cũ (đã có iter_16000 thì bỏ qua train).
+#   PROPOSER=<ckpt>        pseudo: detector khoanh ứng viên (mặc định OV-S1-EN tốt nhất); vòng 2 = checkpoint OV-S1P-EN
+#   PSEUDO_ONLY=1          pseudo: dừng sau khi sinh pseudo-box + báo cáo P/R (không train) — dùng cho cổng chất lượng
+#   SEED=<n>               đổi seed khi train (thêm randomness.seed)
+#   LEAN_CKPT=1            checkpoint không lưu optimizer (nhẹ hơn ~2 lần; mất khả năng --resume đúng trạng thái Adam)
+#   vd A (28/11):  PTAG=goc bash scripts/vifood54/run_ov_en.sh pseudo                       # bản gốc, không C1-C3
+#   vd D2 (30/11): PTAG=r2 PROPOSER=work_dirs/vifood54_ov_s1p_od_en/best_coco_bbox_mAP_iter_16000.pth \
+#                  PSEUDO_ARGS="--siglip --drop-unlabeled" bash scripts/vifood54/run_ov_en.sh pseudo
 set -euo pipefail
 ulimit -n 65535 2>/dev/null || ulimit -n 4096
 MODE=${1:?s1 | pseudo | s1l | b0l | w | nonovel | eval}
@@ -34,8 +44,8 @@ test_ckpt() {  # <tên> <checkpoint detector>
   local out=$W/vifood54_ov_en_test_$1
   [ -f "$out/preds.pkl" ] || python mmdet_test.py "$TEST_CFG" "$2" --work-dir "$out" --out "$out/preds.pkl"
 }
-weak_preds() {  # <tag> <checkpoint>: detector chạy trên ảnh weak (prompt 54 tên), chỉ xuất preds, không chấm điểm
-  local ann=../grounding_data/vifood54/annotations_ov_en/weak/instances_weak_$1.json out=$W/vifood54_ov_weak_preds_$1
+weak_preds() {  # <tag> <checkpoint> [hậu tố thư mục]: detector chạy trên ảnh weak (prompt 54 tên), chỉ xuất preds
+  local ann=../grounding_data/vifood54/annotations_ov_en/weak/instances_weak_$1.json out=$W/vifood54_ov_weak_preds_$1${3:-}
   [ -f "$out/preds.pkl" ] || python mmdet_test.py "$TEST_CFG" "$2" --work-dir "$out" --out "$out/preds.pkl" \
     --cfg-options test_dataloader.dataset.ann_file="$ann" test_evaluator.ann_file="$ann" \
     test_evaluator.format_only=True test_evaluator.outfile_prefix="$out/fmt"
@@ -47,7 +57,9 @@ train() {  # <config> <work_dir> [cfg-options...]
       train_cfg.val_interval=40 default_hooks.logger.interval=5 default_hooks.checkpoint.interval=40 "$@"
     echo "SMOKE xong: ${wd}_smoke"; exit 0
   fi
-  local opts=(); [ $# -gt 0 ] && opts=(--cfg-options "$@")
+  local extra=("$@"); [ -n "${SEED:-}" ] && extra+=(randomness.seed="$SEED")
+  [ "${LEAN_CKPT:-0}" = 1 ] && extra+=(default_hooks.checkpoint.save_optimizer=False)   # checkpoint không kèm optimizer (ổ đầy)
+  local opts=(); [ ${#extra[@]} -gt 0 ] && opts=(--cfg-options "${extra[@]}")
   [ -f "$wd/iter_16000.pth" ] || python mmdet_train.py "$cfg" --work-dir "$wd" --amp ${opts[@]+"${opts[@]}"} \
     || echo "!! $wd dừng sớm, dùng checkpoint tốt nhất"
 }
@@ -67,24 +79,36 @@ s1l)
   train "$S1_CFG" "$SL" load_from="$LDET"
   test_ckpt s1l "$(best "$SL")" ;;
 pseudo)
-  B1=$(best "$S1"); [ -n "$B1" ] || { echo "chưa có OV-S1-EN: bash scripts/vifood54/run_ov_en.sh s1"; exit 1; }
+  B1=${PROPOSER:-$(best "$S1")}; [ -n "$B1" ] && [ -f "$B1" ] || { echo "không có detector đề xuất: ${B1:-OV-S1-EN}"; exit 1; }
+  PS=${PTAG:+_$PTAG}   # hậu tố biến thể
+  [ -n "${PROPOSER:-}" ] && [ -z "${PTAG:-}" ] && { echo "PROPOSER cần đi kèm PTAG (tránh ghi đè preds vòng 1)"; exit 1; }
+  echo "pseudo: PTAG=${PTAG:-<không>} PROPOSER=$B1 PSEUDO_ARGS='${PSEUDO_ARGS:-}'"
   # 1) ảnh train có lớp novel -> chỉ giữ nhãn mức ảnh + box base (CPU)
   [ -f "$WK/weak_novel.jsonl" ] || python ../scripts/vifood54/weak/build_weak_set.py novel
   # 2) OV-S1 (chưa từng học lớp novel) chạy trên các ảnh đó -> box + điểm (GPU, vài phút)
-  weak_preds novel "$B1"
-  SRC=(--src novel "$WK/weak_novel.jsonl" "$WK/instances_weak_novel.json" "$W/vifood54_ov_weak_preds_novel/preds.pkl")
+  PSUF=""; [ -n "${PROPOSER:-}" ] && PSUF=$PS   # preds của proposer khác OV-S1 lưu thư mục riêng
+  weak_preds novel "$B1" "$PSUF"
+  SRC=(--src novel "$WK/weak_novel.jsonl" "$WK/instances_weak_novel.json" "$W/vifood54_ov_weak_preds_novel$PSUF/preds.pkl")
   if [ "${WEAK_FOLDER:-0}" = 1 ]; then
     [ -f "$WK/weak_folder.jsonl" ] || { echo "thiếu $WK/weak_folder.jsonl -> build_weak_set.py folder ..."; exit 1; }
-    weak_preds folder "$B1"
-    SRC+=(--src folder "$WK/weak_folder.jsonl" "$WK/instances_weak_folder.json" "$W/vifood54_ov_weak_preds_folder/preds.pkl")
+    weak_preds folder "$B1" "$PSUF"
+    SRC+=(--src folder "$WK/weak_folder.jsonl" "$WK/instances_weak_folder.json" "$W/vifood54_ov_weak_preds_folder$PSUF/preds.pkl")
   fi
   # 3) chọn pseudo-box, ghép vào dữ liệu OV train, tính lại RFS / class dropout (CPU) + báo cáo chất lượng
   # PSEUDO_ARGS: cờ thêm cho bước chọn pseudo-box, vd "--siglip --drop-unlabeled" (C1-C3)
-  python ../scripts/vifood54/weak/make_pseudo_boxes.py "${SRC[@]}" --oracle "$WK/weak_novel_oracle.jsonl" ${PSEUDO_ARGS:-}
+  # (--oracle chỉ để BÁO CÁO precision/recall; không dùng để chọn tham số — xem sessions/PLAN_0712.md mục rò rỉ giao thức)
+  RPT=../grounding_data/vifood54/PSEUDO_REPORT$PS.md
+  python ../scripts/vifood54/weak/make_pseudo_boxes.py "${SRC[@]}" --oracle "$WK/weak_novel_oracle.jsonl" --report "$RPT" ${PSEUDO_ARGS:-}
+  if [ -n "${PTAG:-}" ]; then   # lưu bản sao dữ liệu đã train (file gốc bị ghi đè ở lần sinh pseudo-box sau)
+    mkdir -p "$OV/pseudo_$PTAG"
+    cp "$OV"/train_od_pseudo.jsonl "$OV"/train_od_rfs_pseudo.jsonl "$OV"/class_drop_pseudo.json "$OV"/label_map_pseudo.json \
+       "$RPT" "$OV/pseudo_$PTAG/"
+  fi
+  [ "${PSEUDO_ONLY:-0}" = 1 ] && { echo "PSEUDO_ONLY: xong sinh pseudo-box -> $RPT"; exit 0; }
   # 4) train như OV-S1-EN (MM-GDINO, 16k iter) trên dữ liệu có pseudo-box, 5) test
-  SP=$W/vifood54_ov_s1p_od_en
+  SP=$W/vifood54_ov_s1p${PS}_od_en
   train configs/grounding_dino_swin_t_vifood54_ov_s1p_od_en.py "$SP"
-  test_ckpt s1p "$(best "$SP")" ;;
+  test_ckpt "s1p$PS" "$(best "$SP")" ;;
 w|nonovel)
   B1=$(best "$S1"); [ -n "$B1" ] || { echo "chưa có OV-S1-EN: bash scripts/vifood54/run_ov_en.sh s1"; exit 1; }
   if [ "$MODE" = w ]; then SUF=_lmm; CFG=configs/grounding_dino_swin_t_vifood54_ov_s2_lmm_en.py
@@ -107,7 +131,8 @@ esac
 cd "$ROOT"
 P=llmdet_vietnamese_food/$W
 ARGS=()
-for x in "OV_S1_EN s1" "B0_EN b0" "B0_LLMDet_EN b0l" "OV_S1_L_EN s1l" "OV_S1P_EN s1p" "OV_W_EN w" "OV_W_EN_frozenLoRA w_fl" \
+for x in "OV_S1_EN s1" "B0_EN b0" "B0_LLMDet_EN b0l" "OV_S1_L_EN s1l" "OV_S1P_EN s1p" "OV_S1P_EN_goc s1p_goc" \
+         "OV_S1P2_EN s1p_r2" "OV_S1P_EN_seed2 s1p_seed2" "OV_W_EN w" "OV_W_EN_frozenLoRA w_fl" \
          "OV_W_nonovel_EN nonovel" "OV_W_nonovel_EN_frozenLoRA nonovel_fl"; do
   set -- $x
   if [ -f "$P/vifood54_ov_en_test_$2/preds.pkl" ]; then ARGS+=(--pred "$1=$P/vifood54_ov_en_test_$2/preds.pkl"); fi

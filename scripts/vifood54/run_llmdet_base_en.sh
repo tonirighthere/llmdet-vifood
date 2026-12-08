@@ -25,6 +25,7 @@ tst vifood54_en_test_b0_llmdet "$DET"
 if [ "${ONLY_B0:-0}" != 1 ]; then
   WD=$W/vifood54_b1_llmdet_en
   [ -f "$WD/iter_16000.pth" ] || python mmdet_train.py "$CFG" --work-dir "$WD" --amp --cfg-options load_from="$DET" \
+    $([ "${LEAN_CKPT:-0}" = 1 ] && echo default_hooks.checkpoint.save_optimizer=False) \
     || echo "!! train dừng sớm, dùng checkpoint tốt nhất"
   BEST=$(best "$WD"); [ -n "$BEST" ] || { echo "không có checkpoint B1-L-EN"; exit 1; }
   tst vifood54_en_test_b1_llmdet "$BEST"

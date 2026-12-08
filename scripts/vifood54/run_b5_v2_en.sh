@@ -8,6 +8,7 @@
 # Biến thể kiểm tra lại nhánh LLM (28/11, xem sessions/PLAN_LLM_RETEST.md), kết hợp tự do:
 #   ALIGN_FREEZE_LORA=1  khóa LoRA ở bước căn chỉnh (đúng Step 1 của paper: chỉ connector/cross-attn học)
 #   LR_FIX=1             tắt auto_scale_lr ở cả 2 bước -> lr hiệu dụng = lr danh nghĩa (cao hơn ~8 lần so với B5b)
+#   LEAN_CKPT=1          checkpoint không lưu optimizer, bước 2 giữ 5 file (cần ~16 GB trống thay vì ~30 GB)
 #   SEED=<n>             đổi seed bước 2 (bước căn chỉnh dùng chung giữa các seed)
 #   vd: ALIGN_FREEZE_LORA=1 LR_FIX=1 bash scripts/vifood54/run_b5_v2_en.sh b   -> B5b_fl_lr, so với đối chứng B3b_EN_lr
 set -euo pipefail
@@ -35,6 +36,10 @@ if [ -n "${ALIGN_FREEZE_LORA:-}" ]; then S1=${S1}_frozenlora; S2=${S2}_frozenlor
 if [ -n "${LR_FIX:-}" ]; then
   S1=${S1}_lrfix; S2=${S2}_lrfix; TAG=${TAG}_lr; SUF=${SUF}lr
   AO+=(auto_scale_lr.enable=False); XO+=(auto_scale_lr.enable=False)
+fi
+if [ "${LEAN_CKPT:-0}" = 1 ]; then   # ổ đầy: checkpoint có Qwen ~2,3 GB/file khi bỏ optimizer; giữ 5 file (iter 4000-8000)
+  AO+=(default_hooks.checkpoint.save_optimizer=False)
+  XO+=(default_hooks.checkpoint.save_optimizer=False default_hooks.checkpoint.max_keep_ckpts=5)
 fi
 if [ -n "${SEED:-}" ]; then S2=${S2}_s$SEED; TAG=${TAG}_s$SEED; SUF=${SUF}s$SEED; XO+=(randomness.seed=$SEED); fi
 AOPT=(); [ ${#AO[@]} -gt 0 ] && AOPT=(--cfg-options "${AO[@]}")
