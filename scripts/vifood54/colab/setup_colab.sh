@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Dựng môi trường ViFood-54 trên Google Colab (Pro+). Chạy trong notebook:  !bash scripts/vifood54/colab/setup_colab.sh
 # Giả định: đã mount Drive ở /content/drive và đã git clone repo vào /content/llmdet-vifood.
-# Dữ liệu trên Drive:  $VDRIVE/data/{vifood54_dataset,vifood54_pretrained,vifood54_checkpoints_en,vifood54_update_1208}.zip
+# Dữ liệu trên Drive:  $VDRIVE/data/{vifood54_dataset,vifood54_pretrained,vifood54_checkpoints_en,vifood54_handoff_checkpoints,vifood54_update_1208}.zip
+#   (lối tắt Drive cũng được; thiếu zip nào thì bỏ qua zip đó). ZIPS="a b" để chỉ giải nén vài zip.
 # Wheel mmcv lưu ở:    $VDRIVE/wheels/<phiên bản torch>/  (build lần đầu ~20-40 phút trên T4, các lần sau ~30 s)
 #   SKIP_DATA=1  bỏ qua giải nén dữ liệu (chỉ cài thư viện, vd khi chỉ build wheel)
 #   NEED_SIGLIP=1  tải thêm trọng số SigLIP so400m (~3,5 GB) cho mục 5
@@ -60,10 +61,11 @@ fi
 if [ "${SKIP_DATA:-0}" != 1 ]; then
   log "4/5 dữ liệu: chép từ Drive xuống /content rồi giải nén vào repo"
   mkdir -p /content/dl
-  for z in vifood54_dataset vifood54_pretrained vifood54_checkpoints_en vifood54_update_1208; do
+  # -n: KHÔNG ghi đè file đã có (zip dữ liệu 17/11 cũ hơn repo, vd annotations_en/vlm_captions.jsonl)
+  for z in ${ZIPS:-vifood54_dataset vifood54_pretrained vifood54_checkpoints_en vifood54_handoff_checkpoints vifood54_update_1208}; do
     [ -f /content/dl/$z.done ] && continue
     if [ -f "$VDRIVE/data/$z.zip" ]; then
-      cp -n "$VDRIVE/data/$z.zip" /content/dl/ && unzip -q -o /content/dl/$z.zip -d "$ROOT" -x 'README_DATA.md'
+      cp -n "$VDRIVE/data/$z.zip" /content/dl/ && unzip -q -n /content/dl/$z.zip -d "$ROOT" -x 'README_DATA.md' && rm -f /content/dl/$z.zip
       touch /content/dl/$z.done; echo "  xong $z"
     else
       echo "  !! thiếu $VDRIVE/data/$z.zip"

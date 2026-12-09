@@ -7,7 +7,8 @@ Demo ViFood-54 (Pha 6): Grounding DINO Swin-T fine-tune trên 54 món Việt.
   Tab 1  Nhận diện 54 món + dinh dưỡng: Gemini liệt kê món và viết caption hình thái, detector khoanh box
          cho từng tên món trong caption (caption sửa được, khoanh lại không gọi Gemini)
   Tab 2  Tìm món theo câu tiếng Việt ("tô phở ở bên trái và chén nước chấm có ớt")
-  Tab 3  Món chưa từng học (open-vocabulary): OV-S1P-EN-lr / OV-S1-EN-lr, trái = detector, phải = + SigLIP gọi lại tên
+  Tab 3  Món mới không có box người vẽ: OV-S1P-EN-lr (giám sát yếu, nhãn mức ảnh) / OV-S1-EN-lr (từ vựng mở chuẩn),
+         trái = detector, phải = + SigLIP gọi lại tên
   Tab 4  Kết quả thực nghiệm
   Tab 5  Từ điển 54 món & dinh dưỡng
 
@@ -57,6 +58,14 @@ OV_EXAMPLES = _ov_examples()
 
 # ───────────────────────────── HTML kết quả ─────────────────────────────
 
+# Mục 9 (góp ý GVHD): giới hạn của phần dinh dưỡng và dị ứng, hiện ở mọi kết quả dinh dưỡng và đầu trang
+LIMITS_TEXT = ('Dinh dưỡng chỉ mang tính minh họa: kcal và đa lượng lấy từ khẩu phần điển hình của món, khẩu phần '
+               'suy từ diện tích box (không cân, không biết công thức thật, dầu mỡ, nước dùng). Cảnh báo dị ứng dựa trên '
+               'thành phần thường gặp, có thể thiếu hoặc thừa. Không dùng cho chẩn đoán, chế độ ăn điều trị hay người '
+               'có dị ứng nặng: hãy hỏi người bán / xem thành phần thực tế và tham khảo chuyên gia dinh dưỡng.')
+LIMITS_HTML = (f"<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;"
+               f"margin-top:8px;font-size:0.8rem;color:#334155'><b>Giới hạn:</b> {LIMITS_TEXT}</div>")
+
 def nutrition_html(portions):
     if not portions:
         return "<div style='padding:16px;color:#64748b'>Không có món nào vượt ngưỡng tin cậy. Thử giảm ngưỡng.</div>"
@@ -73,7 +82,7 @@ def nutrition_html(portions):
                f"margin:10px 0;font-size:0.9rem'><b>⚠️ Có thể chứa chất gây dị ứng</b> (theo thành phần điển hình của món, "
                f"chỉ để tham khảo):<ul style='margin:4px 0 0 18px'>{allergy}</ul></div>") if allergy else ''
     note = ("<p style='font-size:0.8rem;color:#64748b'>* giá trị ước tính tham khảo. Khẩu phần suy từ diện tích box "
-            "theo nhóm món (tô / đĩa / chén chấm / rau), không phải cân thật.</p>")
+            "theo nhóm món (tô / đĩa / chén chấm / rau), không phải cân thật.</p>" + LIMITS_HTML)
     return f"""
     <div style="font-family:system-ui,sans-serif">
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px">
@@ -195,7 +204,7 @@ def run_ground(image, sentence, thr, model_name):
 
 
 def run_ov(image, thr, model_name):
-    """Món chưa từng học: cùng một lần chạy detector, trái = tên detector tự gọi, phải = + SigLIP gọi lại tên."""
+    """Món mới (không có box người vẽ): cùng một lần chạy detector, trái = tên detector tự gọi, phải = + SigLIP gọi lại tên."""
     if image is None:
         return None, None, 'Hãy tải ảnh lên.', ''
     if not model_name:
@@ -219,17 +228,21 @@ def run_ov(image, thr, model_name):
 
 NOVEL = core.novel_names()
 OV_INTRO = f"""
-**8 món mới** ({', '.join(sorted(NOVEL))}) **không có box nào lúc train**; prompt luôn đủ 54 tên tiếng Anh, nên món mới
-phải thắng cả 46 món đã học. Trái: detector tự gọi tên. Phải: SigLIP (mô hình ảnh–chữ pretrain trên web, không train thêm)
+**8 món mới** ({', '.join(sorted(NOVEL))}) **không có box người vẽ lúc train**; prompt luôn đủ 54 tên tiếng Anh, nên
+món mới phải thắng cả 46 món đã học. Hai mức thông tin khác nhau, đọc kết quả theo đúng mức:
+- **OV-S1-EN-lr — từ vựng mở chuẩn:** không có box, không có nhãn món mới; ảnh có món mới vẫn nằm trong tập train nhưng
+  vùng món là nền (giống giao thức OV-COCO/LVIS).
+- **OV-S1P-EN-lr — giám sát yếu:** biết **ảnh nào có món mới** (nhãn mức ảnh), box của món mới là pseudo-box do mô hình
+  tự sinh. Đây **không** phải zero-shot: mô hình đã thấy tên và ảnh của món mới lúc train. Trái: detector tự gọi tên. Phải: SigLIP (mô hình ảnh–chữ pretrain trên web, không train thêm)
 xem lại từng box và gọi lại tên theo **tên + mô tả hình thái** của món, trộn với điểm detector.
 
 | Trên tập test (175 box món mới) | AP món mới | AP 46 món cũ |
 |---|---:|---:|
 | OV-S1-EN-lr (chỉ học 46 món) | 0,071 | 0,527 |
-| **OV-S1P-EN-lr** (thêm pseudo-box từ nhãn "ảnh có món X", không vẽ box) | **0,556** | 0,520 |
+| **OV-S1P-EN-lr** — giám sát yếu (pseudo-box từ nhãn "ảnh có món X", không vẽ box) | **0,556** | 0,520 |
 | *Trần: B1-EN-lr\\*, có box người vẽ cho cả 54 món* | *0,593* | *0,507* |
 
-OV-S1P-EN-lr đạt khoảng 94% trần; chênh với trần +0,033 (CI 95% −0,005…+0,069), chưa phân biệt được.
+Trong nhóm giám sát yếu, OV-S1P-EN-lr đạt khoảng 94% trần; chênh với trần +0,033 (CI 95% −0,005…+0,069), chưa phân biệt được.
 Tác dụng của SigLIP đo trên bản learning rate cũ: OV-S1-EN 0,090 → 0,414; OV-S1P-EN 0,377 → **0,564**
 (chưa đo trên bản learning rate đúng).
 """
@@ -306,7 +319,8 @@ def dictionary_md():
 
 with gr.Blocks(title='ViFood-54 · Grounding & Dinh dưỡng', theme=gr.themes.Soft()) as demo:
     gr.Markdown('# 🍜 ViFood-54: nhận diện 54 món Việt, tìm món theo câu & ước lượng dinh dưỡng\n'
-                'Grounding DINO Swin-T fine-tune trên ViFood-54. Mô hình *-EN nhận tên món tiếng Anh; giao diện vẫn là tiếng Việt.')
+                'Grounding DINO Swin-T fine-tune trên ViFood-54. Mô hình *-EN nhận tên món tiếng Anh; giao diện vẫn là tiếng Việt.\n\n'
+                f'<small>⚠️ {LIMITS_TEXT}</small>')
     with gr.Tabs():
         with gr.TabItem('🍽️ Nhận diện 54 món'):
             with gr.Row():
@@ -351,7 +365,7 @@ with gr.Blocks(title='ViFood-54 · Grounding & Dinh dưỡng', theme=gr.themes.S
                     g_table = gr.Markdown()
             g_btn.click(run_ground, [g_img, g_text, g_thr, g_model], [g_out, g_table, g_info])
 
-        with gr.TabItem('🆕 Món chưa từng học'):
+        with gr.TabItem('🆕 Món mới (không có box người vẽ)'):
             gr.Markdown(OV_INTRO)
             with gr.Row():
                 with gr.Column(scale=4):

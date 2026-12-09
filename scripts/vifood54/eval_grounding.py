@@ -41,6 +41,7 @@ def parse_args():
     p.add_argument('--limit', type=int, default=0, help='chỉ lấy N ảnh đầu (thử nhanh)')
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--lang', choices=['vi', 'en'], default='vi', help='ngôn ngữ cụm hương vị chèn cho L2_taste')
+    p.add_argument('--dump', default='', help='ghi kết quả từng entity (jsonl) -> grounding_ci.py tính CI bootstrap theo ảnh')
     return p.parse_args()
 
 
@@ -122,23 +123,24 @@ def main():
     # dựng toàn bộ prompt một lần (giống nhau cho mọi model)
     rng = random.Random(args.seed)
     jobs = []  # (kiểu, ảnh, text, tokens_positive, tên entity, GT box)
-    for r in rows:
+    for img_idx, r in enumerate(rows):
         img = os.path.join(ROOT, r['filename'])
         regions = r['grounding']['variants'][0]['regions']
         t, tp, names, boxes = names_prompt(regions)
-        jobs.append(('names', img, t, tp, names, boxes))
+        jobs.append(('names', img, t, tp, names, boxes, img_idx))
         for v in r['grounding']['variants']:
             tp, names, boxes = entities_from_regions(v['caption'], v['regions'])
-            jobs.append((v['level'], img, v['caption'], tp, names, boxes))
+            jobs.append((v['level'], img, v['caption'], tp, names, boxes, img_idx))
             if v['level'] == 'L2':
                 t2, tp2 = add_taste(v['caption'], tp, rng)
                 assert all(t2[s:e] == n for (s, e), n in zip([x[0] for x in tp2], names))
-                jobs.append(('L2_taste', img, t2, tp2, names, boxes))
+                jobs.append(('L2_taste', img, t2, tp2, names, boxes, img_idx))
     kinds = ['names', 'L1', 'L2', 'L2_taste']
     print({k: sum(j[0] == k for j in jobs) for k in kinds}, 'prompt')
 
     results = {}
     per_class = {}
+    dump_f = open(args.dump, 'w', encoding='utf-8') if args.dump else None
     for spec in args.model:
         name, ckpt = spec.split('=', 1)
         model = init_detector(args.config, ckpt, device='cuda')
@@ -150,17 +152,23 @@ def main():
         pipeline = Compose(steps)
         acc = {k: [] for k in kinds}
         cls = collections.defaultdict(lambda: collections.defaultdict(list))
-        for i, (kind, img, text, tp, names, boxes) in enumerate(jobs):
+        for i, (kind, img, text, tp, names, boxes, img_idx) in enumerate(jobs):
             data = pipeline(dict(img_path=img, img_id=i, text=text, custom_entities=False, tokens_positive=tp))
             with torch.no_grad():
                 pred = model.test_step(pseudo_collate([data]))[0].pred_instances
             for n, sc in zip(names, score_entities(pred, boxes)):
                 acc[kind].append(sc)
                 cls[n][kind].append(sc[0])
+                if dump_f:
+                    dump_f.write(json.dumps({'model': name, 'img': img_idx, 'file': os.path.relpath(img, ROOT),
+                                             'kind': kind, 'job': i, 'entity': n, 'hit1': bool(sc[0]),
+                                             'found': int(sc[1]), 'n_gt': int(sc[2])}, ensure_ascii=False) + '\n')
             if i % 500 == 0:
                 print(f'{name}: {i}/{len(jobs)}', flush=True)
         results[name] = acc
         per_class[name] = cls
+        if dump_f:
+            dump_f.flush()
         del model
         torch.cuda.empty_cache()
 
@@ -197,6 +205,9 @@ def main():
         f.write('\n'.join(L) + '\n')
     print('\n'.join(L[:12]))
     print('->', args.out)
+    if dump_f:
+        dump_f.close()
+        print('-> dump', args.dump, '(chạy grounding_ci.py để có CI)')
 
 
 if __name__ == '__main__':

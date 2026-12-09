@@ -61,12 +61,13 @@ _ALL_MODELS = {
 # chỉ hiện mô hình có checkpoint trên máy này (thứ tự trên = thứ tự ưu tiên làm mặc định)
 MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or _ALL_MODELS
 
-# Mô hình open-vocabulary (tab "Món chưa từng học"): 8 lớp novel không có box nào lúc train.
+# Mô hình open-vocabulary (tab "Món mới (không có box người vẽ)"): 8 lớp novel không có box người vẽ lúc train.
+# OV-S1*: từ vựng mở chuẩn (ảnh có món novel vẫn trong train, vùng món là nền). OV-S1P*: giám sát yếu (nhãn mức ảnh -> pseudo-box).
 # Không đưa vào MODELS vì chúng không học box của 8 món novel.
 _ALL_OV_MODELS = {
-    'OV-S1P-EN-lr: box base + pseudo-box món mới từ nhãn mức ảnh (OV giám sát yếu)': dict(
+    'OV-S1P-EN-lr: giám sát yếu (biết ảnh có món mới, pseudo-box tự sinh, không có box người vẽ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en_lr/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
-    'OV-S1-EN-lr: chỉ học 46 món base (OV chuẩn)': dict(
+    'OV-S1-EN-lr: từ vựng mở chuẩn (chỉ học box 46 món cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en_lr/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1P-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),

@@ -30,6 +30,8 @@ import numpy as np
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # fast_boot, torchless_pkl
+
 # cặp cần theo dõi: (a, b, lý do)
 WATCH_PAIRS = [
     ('chả giò', 'nem rán', 'giống hình'),
@@ -56,10 +58,10 @@ def parse_args():
     p.add_argument('--out', required=True)
     p.add_argument('--score-thr', type=float, default=0.3)
     p.add_argument('--iou-thr', type=float, default=0.5)
-    p.add_argument('--bootstrap', type=int, default=200)
+    p.add_argument('--bootstrap', type=int, default=1000)
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--workers', type=int, default=1, help='số tiến trình chạy bootstrap (kết quả không đổi theo số này)')
-    p.add_argument('--baseline', default=None, help='TÊN mô hình làm mốc so ghép cặp (mặc định: --pred đầu tiên)')
+    p.add_argument('--baseline', default=None, help='TÊN mô hình làm mốc so ghép cặp, nhiều mốc cách nhau dấu phẩy (mặc định: --pred đầu tiên)')
     p.add_argument('--taxonomy', default=None,
                    help='taxonomy.json có stats.train.images (mặc định: cùng thư mục với --gt) -> AP theo tần suất lớp')
     p.add_argument('--rare-max', type=int, default=60, help='lớp hiếm: số ảnh train <= ngưỡng này')
@@ -88,8 +90,12 @@ def load_dets(path):
     if path.endswith('.json'):
         with open(path, encoding='utf-8') as f:
             return json.load(f)
-    with open(path, 'rb') as f:
-        preds = pickle.load(f)
+    try:
+        with open(path, 'rb') as f:
+            preds = pickle.load(f)
+    except ModuleNotFoundError:  # máy không cài torch (vd. Windows/CPU): đọc tensor thành numpy
+        from torchless_pkl import load as load_torchless
+        preds = load_torchless(path)
     dets = []
     for r in preds:
         inst = r['pred_instances']
@@ -146,15 +152,21 @@ def _boot_one(pick):
     return float(coco_eval(g, ds).stats[0])
 
 
-def bootstrap_map(gt, dets, n, seed, workers=1):
-    """Bootstrap theo ảnh: n mẫu ảnh lấy có hoàn lại, đánh giá lại từng mẫu. Các mẫu sinh trước từ `seed` nên kết quả
-    không phụ thuộc `workers` (mỗi lần COCOeval ~8 s trên 414 ảnh -> chạy song song theo mẫu)."""
-    rng = np.random.default_rng(seed)
-    img_ids = gt.getImgIds()
+def bootstrap_map(gt, dets, n, seed, workers=1, slow=False):
+    """Bootstrap theo ảnh: n mẫu ảnh lấy có hoàn lại. Mặc định dùng fast_boot (ghép box một lần, mỗi mẫu chỉ accumulate,
+    khớp tuyệt đối với cách chậm, ~0,1 s/mẫu). slow=True: dựng lại COCOeval mỗi mẫu như bản cũ (để đối chiếu).
+    Cùng seed -> mọi mô hình dùng CÙNG các mẫu ảnh -> so ghép cặp được."""
+    from fast_boot import CocoBoot, make_picks
+    img_ids = sorted(gt.getImgIds())
+    picks = make_picks(len(img_ids), n, seed)
+    if not slow:
+        cb = CocoBoot(gt, dets)
+        assert cb.img_ids == img_ids
+        return np.array([cb.mean_ap(cb.ap_per_cat(p)) for p in picks])
     by_img = collections.defaultdict(list)
     for d in dets:
         by_img[d['image_id']].append(d)
-    picks = [rng.choice(img_ids, size=len(img_ids), replace=True) for _ in range(n)]
+    picks = [[img_ids[i] for i in p] for p in picks]
     _BOOT.update(gt=gt, by_img=by_img)
     if workers > 1:
         if 'fork' in multiprocessing.get_all_start_methods():
@@ -166,7 +178,7 @@ def bootstrap_map(gt, dets, n, seed, workers=1):
                 vals = pool.map(_boot_one, picks, chunksize=4)
     else:
         vals = [_boot_one(p) for p in picks]
-    return np.asarray(vals)  # cùng seed -> mọi mô hình dùng CÙNG các mẫu ảnh -> so ghép cặp được
+    return np.asarray(vals)
 
 
 def iou(box, boxes):
@@ -236,19 +248,19 @@ def main():
         ci_s = f'{ci[0]:.3f}–{ci[1]:.3f}' if ci is not None else '-'
         L.append(f'| {n} | {s[0]:.3f} | {ci_s} | {s[1]:.3f} | {s[2]:.3f} | {s[3]:.3f} | {s[4]:.3f} | {s[5]:.3f} | {s[8]:.3f} |')
 
-    base = args.baseline or names[0]
-    if args.bootstrap and base in runs and len(names) > 1:
-        # Bootstrap ghép cặp: hiệu mAP trên cùng mẫu ảnh. Khoảng tin cậy của HIỆU không chứa 0 -> khác biệt có ý nghĩa.
-        L += ['', f'## So ghép cặp với {base} (bootstrap {args.bootstrap} lần, cùng mẫu ảnh)', '',
-              '| Mô hình | ΔmAP (điểm) | 95% CI của Δ | P(Δ > 0) | Kết luận |', '|---|---|---|---|---|']
-        for n in names:
-            if n == base:
-                continue
-            d = runs[n]['boot'] - runs[base]['boot']
-            lo, hi = np.percentile(d, [2.5, 97.5])
-            verdict = 'cao hơn' if lo > 0 else 'thấp hơn' if hi < 0 else 'chưa phân biệt được'
-            L.append(f'| {n} | {runs[n]["stats"][0] - runs[base]["stats"][0]:+.3f} | {lo:+.3f} … {hi:+.3f} | '
-                     f'{(d > 0).mean():.2f} | {verdict} |')
+    for base in (args.baseline or names[0]).split(','):
+        if args.bootstrap and base in runs and len(names) > 1:
+            # Bootstrap ghép cặp: hiệu mAP trên cùng mẫu ảnh. Khoảng tin cậy của HIỆU không chứa 0 -> khác biệt có ý nghĩa.
+            L += ['', f'## So ghép cặp với {base} (bootstrap {args.bootstrap} lần, cùng mẫu ảnh)', '',
+                  '| Mô hình | ΔmAP (điểm) | 95% CI của Δ | P(Δ > 0) | Kết luận |', '|---|---|---|---|---|']
+            for n in names:
+                if n == base:
+                    continue
+                d = runs[n]['boot'] - runs[base]['boot']
+                lo, hi = np.percentile(d, [2.5, 97.5])
+                verdict = 'cao hơn' if lo > 0 else 'thấp hơn' if hi < 0 else 'chưa phân biệt được'
+                L.append(f'| {n} | {runs[n]["stats"][0] - runs[base]["stats"][0]:+.3f} | {lo:+.3f} … {hi:+.3f} | '
+                         f'{(d > 0).mean():.2f} | {verdict} |')
 
     groups = freq_groups(args.taxonomy or os.path.join(os.path.dirname(args.gt), 'taxonomy.json'),
                          cat_ids, args.rare_max, args.freq_min)

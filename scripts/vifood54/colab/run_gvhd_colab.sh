@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Giai đoạn 2 góp ý GVHD trên Colab (sau setup_colab.sh). Mọi kết quả nhỏ ghi lên Drive: $RES.
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh check      # kiểm checkpoint / dữ liệu có đủ chưa (vài giây)
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh infer      # mục 7: preds.pkl test cho các checkpoint (~3 phút/mô hình L4)
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh siglip     # mục 5: SigLIP v3 (name_def + name) cho OV-S1-EN-lr, OV-S1P-EN-lr
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh grounding  # mục 7: grounding có --dump (~20 phút/mô hình L4)
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh ci         # mục 7: CI 1.000 mẫu (CPU, ~30-40 phút)
+#   bash scripts/vifood54/colab/run_gvhd_colab.sh b1         # mục 3: train tiếp B1-EN-lr 10k -> 16k (~3 h L4), test, grounding
+# Chạy lại một mode là an toàn: bước nào đã có kết quả thì bỏ qua.
+set -euo pipefail
+MODE=${1:?check | infer | siglip | grounding | ci | b1}
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd); cd "$ROOT"
+VDRIVE=${VDRIVE:-/content/drive/MyDrive/vifood}
+RES=${RES:-$VDRIVE/results_gvhd}
+mkdir -p "$RES"/{dets,grounding,logs}
+W=llmdet_vietnamese_food/work_dirs
+G=grounding_data/vifood54
+A=$G/annotations_en
+OVC=$G/annotations_ov_en/ov_classes.json
+CFG=configs/grounding_dino_swin_t_vifood54_b1_od_en.py   # mọi mô hình test bằng config B1-EN (B5 đã bỏ nhánh LLM)
+S=scripts/vifood54
+log() { echo; echo "== $(date +%H:%M:%S) $*"; }
+
+# TÊN | thư mục checkpoint (trong work_dirs) | mẫu tên file | thư mục test | nhóm (closed / ov)
+MODELS="
+B1_EN_lr10k|vifood54_b1_od_en_lr|best_coco_bbox_mAP_iter_10000.pth|vifood54_en_test_b1_lr_iter10000|closed
+B3b_EN_lr|vifood54_b3b_ft_en_lrfix|best_coco_bbox_mAP_iter_*.pth|vifood54_en_test_b3b_lrfix|closed
+B5b_fl_lr|vifood54_b5_lmm_en_v2b_frozenlora_lrfix|best_det.pth|vifood54_en_test_b5v2bfllr_best|closed
+B5ft_EN|vifood54_b5ft_lmm_en|best_det.pth|vifood54_en_test_b5ft|closed
+B1_L_EN|vifood54_b1_llmdet_en|best_coco_bbox_mAP_iter_*.pth|vifood54_en_test_b1_llmdet|closed
+B1_EN|vifood54_b1_od_en|best_coco_bbox_mAP_iter_*.pth|vifood54_en_test_b1|closed
+B3b_EN|vifood54_b3b_ft_en|best_coco_bbox_mAP_iter_*.pth|vifood54_en_test_b3b|closed
+OV_S1_EN_lr|vifood54_ov_s1_od_en_lr|best_coco_bbox_mAP_iter_*.pth|vifood54_ov_en_test_s1_lr|ov
+OV_S1P_EN_lr|vifood54_ov_s1p_od_en_lr|best_coco_bbox_mAP_iter_*.pth|vifood54_ov_en_test_s1p_lr|ov
+B1_EN_lr16k|vifood54_b1_od_en_lr_16k|best_coco_bbox_mAP_iter_*.pth|vifood54_en_test_b1_lr|closed
+"
+# số đã báo cáo (để phát hiện checkpoint / config nhầm): mAP 54 lớp trên test
+declare -A EXPECT=([B1_EN_lr10k]=0.520 [B3b_EN_lr]=0.438 [OV_S1_EN_lr]=0.460 [OV_S1P_EN_lr]=0.525 [B1_EN]=0.384 [B3b_EN]=0.387)
+
+ckpt_of() {  # $1 thư mục, $2 mẫu -> đường dẫn tuyệt đối (rỗng nếu không có)
+  local d=$ROOT/$W/$1
+  [ "$1" = vifood54_b1_od_en_lr_16k ] && d=${LR_WD:-$VDRIVE/runs/vifood54_b1_od_en_lr}
+  ls $d/$2 2>/dev/null | head -1 || true
+}
+each_model() {  # gọi "$@" NAME CKPT OUT GROUP cho mọi mô hình có checkpoint
+  local line name dir pat out grp ck
+  while IFS='|' read -r name dir pat out grp; do
+    [ -z "$name" ] && continue
+    ck=$(ckpt_of "$dir" "$pat")
+    [ -z "$ck" ] && { echo "  (bỏ qua $name: không có checkpoint $dir/$pat)"; continue; }
+    [ "$name" = B1_EN_lr16k ] && [ ! -f "$(dirname "$ck")/iter_16000.pth" ] && { echo "  (bỏ qua $name: chưa train xong)"; continue; }
+    "$@" "$name" "$ck" "$out" "$grp"
+  done <<< "$MODELS"
+}
+
+to_dets() {  # preds.pkl -> dets json gọn trên Drive (12 MB) + in mAP để so với số đã báo cáo
+  python - "$1" "$2" "${EXPECT[$1]:-}" "$A/instances_test.json" "$RES/dets/$1.json" <<'PY'
+import json, sys, contextlib, io
+sys.path.insert(0, 'scripts/vifood54')
+from analyze_eval import load_dets, coco_eval
+from pycocotools.coco import COCO
+name, pkl, exp, gt, out = sys.argv[1:]
+d = load_dets(pkl)
+for x in d:
+    x['bbox'] = [round(v, 2) for v in x['bbox']]; x['score'] = round(x['score'], 5)
+json.dump(d, open(out, 'w'))
+with contextlib.redirect_stdout(io.StringIO()):
+    g = COCO(gt)
+m = coco_eval(g, d).stats[0]
+msg = f'{name}: mAP54 test {m:.3f}'
+if exp:
+    msg += f' (báo cáo {exp})' + ('' if abs(m - float(exp)) <= 0.002 else '  !! LỆCH — kiểm tra checkpoint/config')
+print(msg)
+PY
+}
+
+infer_one() {
+  local name=$1 ck=$2 out=$W/$3
+  if [ ! -f "$out/preds.pkl" ]; then
+    log "test $name <- $ck"
+    (cd llmdet_vietnamese_food && python mmdet_test.py "$CFG" "$ck" --work-dir "../$out" --out "../$out/preds.pkl") \
+      > "$RES/logs/test_$name.log" 2>&1 || { echo "!! test $name lỗi, xem $RES/logs/test_$name.log"; tail -5 "$RES/logs/test_$name.log"; return 0; }
+  fi
+  [ -f "$RES/dets/$name.json" ] || to_dets "$name" "$out/preds.pkl" | tee -a "$RES/logs/sanity.txt"
+}
+
+grounding_one() {
+  local name=$1 ck=$2 grp=$4 dump=$RES/grounding/g_$1.jsonl
+  [ "$grp" = closed ] || return 0
+  [ -s "$dump" ] && { echo "  (đã có grounding $name)"; return 0; }
+  log "grounding $name (~20 phút trên L4)"
+  (cd llmdet_vietnamese_food && PYTHONPATH=. python ../$S/eval_grounding.py --lang en --config "$CFG" \
+    --ann "../$A/test_vg_cap.jsonl" --model "$name=$ck" --dump "$dump.part" \
+    --out "$RES/grounding/EVAL_GROUNDING_$name.md") > "$RES/logs/grounding_$name.log" 2>&1 \
+    && mv "$dump.part" "$dump" || { echo "!! grounding $name lỗi"; tail -5 "$RES/logs/grounding_$name.log"; }
+}
+
+case $MODE in
+  check)
+    python -c "import torch;print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'KHÔNG CÓ')"
+    for f in $A/instances_val.json $A/instances_test.json $A/test_vg_cap.jsonl $OVC \
+             huggingface/bert-base-uncased/config.json; do
+      [ -e "$f" ] && echo "  ok  $f" || echo "  !!  thiếu $f"
+    done
+    echo "  ảnh: $(find grounding_data/vifood54/images vifood_2999_extracted -name '*.jpg' 2>/dev/null | wc -l) (cần 3956)"
+    each_model bash -c 'echo "  ok  $0 -> $1"'
+    ;;
+  infer) each_model infer_one; cat "$RES/logs/sanity.txt" ;;
+  siglip)
+    [ -f huggingface/siglip-so400m-patch14-384/model.safetensors ] || { echo "!! chạy setup với NEED_SIGLIP=1 trước"; exit 1; }
+    for t in s1 s1p; do
+      N=$([ $t = s1 ] && echo OV_S1_EN_lr || echo OV_S1P_EN_lr); P=$W/vifood54_ov_en_test_${t}_lr/preds.pkl
+      [ -f "$P" ] || { echo "!! chưa có $P, chạy 'infer' trước"; exit 1; }
+      for txt in name_def name; do
+        J=$RES/dets/${N}+SigLIP_$txt.json
+        [ -f "$J" ] && continue
+        log "SigLIP $N ($txt)"; T0=$(date +%s)
+        python $S/ov_siglip_rescore.py --name "$N" --pred "$P" --gt $A/instances_test.json --ov $OVC --text $txt \
+          --save "v3:$J" --out "$RES/EVAL_OV_SIGLIP_EN_lr.md" 2>&1 | tail -4
+        echo "$N $txt: $(( $(date +%s) - T0 )) s cho 414 ảnh (lần đầu = gồm tính SigLIP; có cache thì gần 0)" | tee -a "$RES/logs/siglip_time.txt"
+      done
+    done
+    nvidia-smi --query-gpu=memory.used --format=csv | tee -a "$RES/logs/siglip_time.txt" ;;
+  grounding) each_model grounding_one; ls -la "$RES/grounding" ;;
+  ci)
+    [ -d "$RES/old_dets" ] || { [ -f "$VDRIVE/data/vifood54_old_dets.zip" ] && unzip -q -o "$VDRIVE/data/vifood54_old_dets.zip" -d "$RES/old_dets"; } || true
+    D=$RES/dets; O=$RES/old_dets
+    B1=B1_EN_lr10k; [ -f $D/B1_EN_lr16k.json ] && B1=B1_EN_lr16k
+    ARGS=()
+    for n in $B1 B3b_EN_lr B5b_fl_lr B5ft_EN B1_L_EN; do [ -f $D/$n.json ] && ARGS+=(--pred "$n=$D/$n.json"); done
+    for n in B1_EN B3b_EN B5b_best B5b_last; do
+      if [ -f $D/$n.json ]; then ARGS+=(--pred "$n=$D/$n.json"); elif [ -f $O/$n.json ]; then ARGS+=(--pred "$n=$O/$n.json"); fi
+    done
+    log "CI tập đóng (mốc $B1, B3b_EN_lr, B1_EN, B3b_EN)"
+    python $S/analyze_eval.py --gt $A/instances_test.json "${ARGS[@]}" --baseline "$B1,B3b_EN_lr,B1_EN,B3b_EN" \
+      --bootstrap 1000 --out "$RES/EVAL_CI_CLOSED_EN_all.md" > "$RES/logs/ci_closed.log" 2>&1 &
+    OVA=()
+    for n in OV_S1_EN_lr OV_S1P_EN_lr OV_S1_EN_lr+SigLIP_name_def OV_S1P_EN_lr+SigLIP_name_def \
+             OV_S1_EN_lr+SigLIP_name OV_S1P_EN_lr+SigLIP_name; do
+      [ -f "$D/$n.json" ] && OVA+=(--pred "$n=$D/$n.json")
+    done
+    OVA+=(--pred "${B1}*=$D/$B1.json" --pred "B3b_EN_lr*=$D/B3b_EN_lr.json")
+    log "CI từ vựng mở lr đúng (mốc OV_S1_EN_lr, OV_S1P_EN_lr, OV_S1P_EN_lr+SigLIP_name_def)"
+    BL=OV_S1_EN_lr,OV_S1P_EN_lr; [ -f "$D/OV_S1P_EN_lr+SigLIP_name_def.json" ] && BL="$BL,OV_S1P_EN_lr+SigLIP_name_def"
+    python $S/eval_ov.py --gt $A/instances_test.json --ov $OVC "${OVA[@]}" --baseline "$BL" --bootstrap 1000 \
+      --out "$RES/EVAL_OV_EN_lr_CI.md" > "$RES/logs/ci_ov.log" 2>&1 &
+    GD=(); for f in "$RES"/grounding/g_*.jsonl; do [ -s "$f" ] && GD+=(--dump "$f"); done
+    if [ ${#GD[@]} -gt 0 ]; then
+      log "CI grounding (mốc $B1)"
+      python $S/grounding_ci.py "${GD[@]}" --baseline "$B1" --out "$RES/EVAL_GROUNDING_CI.md" > "$RES/logs/ci_grounding.log" 2>&1 \
+        || python $S/grounding_ci.py "${GD[@]}" --out "$RES/EVAL_GROUNDING_CI.md" >> "$RES/logs/ci_grounding.log" 2>&1
+    fi
+    wait; ls -la "$RES"/*.md ;;
+  b1)
+    WD=${LR_WD:-$VDRIVE/runs/vifood54_b1_od_en_lr}; mkdir -p "$WD"   # trên Drive: đứt phiên vẫn train tiếp được
+    if ! ls "$WD"/iter_*.pth >/dev/null 2>&1; then
+      log "chép iter_10000.pth (có optimizer) + best iter 10000 lên $WD"
+      cp $W/vifood54_b1_od_en_lr/iter_10000.pth $W/vifood54_b1_od_en_lr/best_coco_bbox_mAP_iter_10000.pth "$WD"/
+    fi
+    python - "$WD/iter_10000.pth" <<'PY'
+import sys, torch
+ck = torch.load(sys.argv[1], map_location='cpu', weights_only=False)
+print('checkpoint:', ck['meta'].get('iter'), 'iter | optimizer:', 'optimizer' in ck, '| param_schedulers:', 'param_schedulers' in ck)
+assert 'optimizer' in ck and ck['meta'].get('iter') == 10000, 'iter_10000.pth thiếu optimizer hoặc sai iter'
+PY
+    log "train tiếp 10000 -> 16000 (AUTO_RESUME), log trong $WD"
+    LR_WD="$WD" bash $S/run_ov_lr.sh b1 2>&1 | tee "$RES/logs/train_b1_lr.log" | grep -E "Iter\(train\).*(000|500)/|coco/bbox_mAP:|XONG|!!" || true
+    [ -f "$WD/iter_16000.pth" ] || { echo "!! chưa đủ 16000 iter, chạy lại mode b1 để train tiếp"; exit 1; }
+    each_model infer_one | grep -E "B1_EN_lr16k|!!" || true
+    each_model grounding_one | grep -E "B1_EN_lr16k|!!" || true
+    grep -h "coco/bbox_mAP:" "$WD"/2026*/*.log | sed 's/.*Iter(val) \[[0-9/ ]*\]//' | tail -8 > "$RES/logs/b1_val_curve.txt" || true
+    echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json; chạy lại 'ci' để cập nhật bảng" ;;
+  *) echo "MODE: check | infer | siglip | grounding | ci | b1"; exit 1 ;;
+esac

@@ -20,8 +20,8 @@ không sai nếu được khai báo, nhưng con số đi kèm phải được đ
 | D2 | Chọn checkpoint B5ft, B5b, B5b-fl-lr | L2 R@1 val | ✓ val | giữ; ghi khác tiêu chí với đối chứng |
 | D3 | Chọn checkpoint OV-S1/S1P (mọi bản) | mAP val chỉ 46 lớp base | ✓ val | giữ |
 | D4 | Thêm nhãn âm (B0 → B1) | chẩn đoán + val (B1 val 0,347) | ✓ val (test chỉ báo cáo) | giữ |
-| D5 | Dừng B3, dùng B3b (fine-tune sau OD) | **cần xác minh** (test 0,220 / 0,323; val?) | ? | lấy số val từ log, nếu chỉ có test thì khai báo |
-| D6 | Chuyển prompt sang tiếng Anh | **cần xác minh** (EVAL_B1_EN_VS_VI dùng test; val?) | ? | như D5 |
+| D5 | Dừng B3, dùng B3b (fine-tune sau OD) | mAP val tốt nhất: B3 0,250 < B1-v2 0,348 < B3b 0,364 (`sessions/2026-10-31_phase3_b3.md` mục 5, 7) | ✓ val (đã xác minh 09/12) | giữ; số test 0,220 / 0,323 chỉ báo cáo |
+| D6 | Chuyển prompt sang tiếng Anh | lý do định trước: BERT cắt 46/54 tên Việt thành mảnh subword (`sessions/2026-11-09_english_pipeline.md`); kiểm lại bằng mAP val tốt nhất B1-EN 0,406 > B1-v2 0,348 (cùng ảnh, cùng box, cùng id lớp) | ✓ định trước + val (đã xác minh 09/12) | giữ; `EVAL_B1_EN_VS_VI.md` (test) chỉ báo cáo |
 | D7 | Chọn mô hình triển khai app (B3b-EN) | CI trên **test** | ✗ test | chọn lại theo val (mục 6) |
 | D8 | Chọn biến thể prompt VLM (full54 / vlm / vlm+map…) | 199 ảnh **test** | ✗ test | khai báo "khảo sát trên test"; hoặc chạy lại lựa chọn trên ~100 ảnh val nếu còn quota Gemini |
 | D9 | SigLIP: biến thể v3 | AP_base val | ✓ val | giữ |
@@ -46,8 +46,8 @@ không sai nếu được khai báo, nhưng con số đi kèm phải được đ
 | Nhóm | Thông tin về lớp novel khi train | Mô hình |
 |---|---|---|
 | Zero-shot hoàn toàn | không học ViFood | B0 (MM-GDINO), B0-LLMDet |
-| **Từ vựng mở (OV chuẩn)** | không box, không nhãn; ảnh có món novel vẫn nằm trong train nhưng vùng món là nền | OV-S1-EN(-lr), OV-W-EN, OV-S1-EN + SigLIP |
-| **Giám sát yếu (nhãn mức ảnh)** | biết ảnh có món nào, không có box | OV-S1P-EN (2 seed), OV-S1P-gốc-EN, OV-S1P-EN-lr, OV-S1P-gốc-EN-lr, OV-S1P + SigLIP |
+| **Từ vựng mở (OV chuẩn)** | không box, không nhãn; ảnh có món novel vẫn nằm trong train nhưng vùng món là nền | OV-S1-EN(-lr), OV-S1-EN + SigLIP |
+| **Giám sát yếu (nhãn mức ảnh)** | biết ảnh có món nào (nhãn ảnh hoặc tên món trong caption), không có box | OV-W-EN (tên qua caption LLM — sửa 09/12, trước xếp nhầm vào OV chuẩn), OV-S1P-EN (2 seed), OV-S1P-gốc-EN, OV-S1P-EN-lr, OV-S1P-gốc-EN-lr, OV-S1P + SigLIP |
 | **Giám sát đầy đủ (trần)** | có box người vẽ | B3b-EN\*, B1-EN-lr\* |
 
 **Việc sửa:** tách bảng 5.6 thành 3 khối theo nhóm; bỏ mọi câu gợi ý pseudo-box là zero-shot ("món chưa từng học",
