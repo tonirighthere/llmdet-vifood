@@ -42,7 +42,10 @@ def class_texts(mode: str = 'name_def') -> list[str]:
 def crop(im, b: Sequence[float], pad: float = PAD):
     W, H = im.size
     w, h = b[2] - b[0], b[3] - b[1]
-    return im.crop((max(0, b[0] - pad * w), max(0, b[1] - pad * h), min(W, b[2] + pad * w), min(H, b[3] + pad * h)))
+    c = im.crop((max(0, b[0] - pad * w), max(0, b[1] - pad * h), min(W, b[2] + pad * w), min(H, b[3] + pad * h)))
+    if min(c.size) < 8:  # box suy biến (rộng/cao 1-3 px): processor đoán nhầm trục kênh -> phóng lên tối thiểu 8 px
+        c = c.resize((max(8, c.size[0]), max(8, c.size[1])))
+    return c
 
 
 class Siglip:

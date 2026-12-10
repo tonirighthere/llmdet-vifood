@@ -40,7 +40,7 @@ declare -A EXPECT=([B1_EN_lr10k]=0.520 [B3b_EN_lr]=0.438 [OV_S1_EN_lr]=0.460 [OV
 ckpt_of() {  # $1 thư mục, $2 mẫu -> đường dẫn tuyệt đối (rỗng nếu không có)
   local d=$ROOT/$W/$1
   [ "$1" = vifood54_b1_od_en_lr_16k ] && d=${LR_WD:-/content/runs/vifood54_b1_od_en_lr}
-  ls $d/$2 2>/dev/null | head -1 || true
+  ls $d/$2 2>/dev/null | sort -V | tail -1 || true   # nhiều best -> iter lớn nhất
 }
 each_model() {  # gọi "$@" NAME CKPT OUT GROUP cho mọi mô hình có checkpoint
   local line name dir pat out grp ck

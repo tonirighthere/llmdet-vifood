@@ -36,12 +36,22 @@ from en_names import PROMPT_EN  # noqa: E402  tên lớp Việt -> tên Anh đư
 # Giao diện, taxonomy và dinh dưỡng luôn dùng tên Việt. Mô hình `lang='en'` chỉ khác ở chuỗi đưa vào BERT:
 # detect() / ground() tự đổi tên Việt -> tên Anh (PROMPT_EN) rồi trả kết quả theo tên Việt.
 _W = os.path.join(HERE, 'work_dirs')
+
+
+def _best(run: str, default: str) -> str:
+    """Checkpoint best hiện có của một run (mmengine xóa best cũ khi có best mới, vd B1-EN-lr 10k -> 16k)."""
+    import glob
+    hits = sorted(glob.glob(os.path.join(_W, run, 'best_coco_bbox_mAP_iter_*.pth')),
+                  key=lambda p: int(p.rsplit('_', 1)[-1].split('.')[0]))  # iter lớn nhất = best mới nhất
+    return hits[-1] if hits else os.path.join(_W, run, default)
+
+
 _ALL_MODELS = {
     # learning rate đúng (tắt auto_scale_lr): bản dùng trong luận văn, xem sessions/2026-11-30_bao_cao_train_moi.md
     'B3b-EN-lr: OD + caption, tìm món theo câu tốt nhất (mặc định)': dict(
         ckpt=os.path.join(_W, 'vifood54_b3b_ft_en_lrfix/best_coco_bbox_mAP_iter_8000.pth'), config=CONFIG_EN, lang='en'),
     'B1-EN-lr: chỉ OD, mAP cao nhất khi prompt là tên món': dict(
-        ckpt=os.path.join(_W, 'vifood54_b1_od_en_lr/best_coco_bbox_mAP_iter_10000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=_best('vifood54_b1_od_en_lr', 'best_coco_bbox_mAP_iter_10000.pth'), config=CONFIG_EN, lang='en'),
     'B5b-EN-lr: OD + caption + giám sát LLM (LLMDet)': dict(
         ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b_frozenlora_lrfix/best_det.pth'), config=CONFIG_EN, lang='en'),
     # learning rate cũ (×0,125), giữ để so sánh
@@ -67,6 +77,8 @@ MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or 
 _ALL_OV_MODELS = {
     'OV-S1P-EN-lr: giám sát yếu (biết ảnh có món mới, pseudo-box tự sinh, không có box người vẽ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en_lr/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1P-gốc-EN-lr: giám sát yếu, pseudo-box bản gốc (không lọc SigLIP)': dict(
+        ckpt=_best('vifood54_ov_goc_od_en_lr', 'best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1-EN-lr: từ vựng mở chuẩn (chỉ học box 46 món cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en_lr/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1P-EN (learning rate cũ)': dict(

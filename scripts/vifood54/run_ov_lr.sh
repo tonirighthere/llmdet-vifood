@@ -60,7 +60,7 @@ done
 [ -f "$WD/iter_16000.pth" ] || { echo "!! train chưa đủ 16000 iter sau 6 lần, không test"; exit 1; }
 # xác nhận đã tắt hệ số 0,125 (log mmengine in dòng này khi còn bật)
 if grep -rqs "Scaling the original LR" "$WD"/2026*/*.log; then echo "!! log vẫn có 'Scaling the original LR', không test"; exit 1; fi
-BEST=$(ls "$WD"/best_coco_bbox_mAP_iter_*.pth 2>/dev/null | head -1 || true)
+BEST=$(ls "$WD"/best_coco_bbox_mAP_iter_*.pth 2>/dev/null | sort -V | tail -1 || true)   # nhiều best (vd chép best 10k vào) -> lấy iter lớn nhất
 [ -n "$BEST" ] || { echo "!! không có checkpoint tốt nhất trong $WD"; exit 1; }
 [ -f "$OUT/preds.pkl" ] || python mmdet_test.py configs/grounding_dino_swin_t_vifood54_b1_od_en.py "$BEST" \
   --work-dir "$OUT" --out "$OUT/preds.pkl"
