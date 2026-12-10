@@ -39,7 +39,7 @@ declare -A EXPECT=([B1_EN_lr10k]=0.520 [B3b_EN_lr]=0.438 [OV_S1_EN_lr]=0.460 [OV
 
 ckpt_of() {  # $1 thư mục, $2 mẫu -> đường dẫn tuyệt đối (rỗng nếu không có)
   local d=$ROOT/$W/$1
-  [ "$1" = vifood54_b1_od_en_lr_16k ] && d=${LR_WD:-$VDRIVE/runs/vifood54_b1_od_en_lr}
+  [ "$1" = vifood54_b1_od_en_lr_16k ] && d=${LR_WD:-/content/runs/vifood54_b1_od_en_lr}
   ls $d/$2 2>/dev/null | head -1 || true
 }
 each_model() {  # gọi "$@" NAME CKPT OUT GROUP cho mọi mô hình có checkpoint
@@ -152,7 +152,9 @@ case $MODE in
     fi
     wait; ls -la "$RES"/*.md ;;
   b1)
-    WD=${LR_WD:-$VDRIVE/runs/vifood54_b1_od_en_lr}; mkdir -p "$WD"   # trên Drive: đứt phiên vẫn train tiếp được
+    # Mặc định train trên ổ /content (Drive chỉ còn ~1,5 GB trống, mỗi checkpoint có optimizer ~1,8 GB).
+    # Đủ chỗ Drive (>= 8 GB trống) thì đặt LR_WD=$VDRIVE/runs/vifood54_b1_od_en_lr để đứt phiên vẫn train tiếp được.
+    WD=${LR_WD:-/content/runs/vifood54_b1_od_en_lr}; mkdir -p "$WD"
     if ! ls "$WD"/iter_*.pth >/dev/null 2>&1; then
       log "chép iter_10000.pth (có optimizer) + best iter 10000 lên $WD"
       cp $W/vifood54_b1_od_en_lr/iter_10000.pth $W/vifood54_b1_od_en_lr/best_coco_bbox_mAP_iter_10000.pth "$WD"/
@@ -169,6 +171,9 @@ PY
     each_model infer_one | grep -E "B1_EN_lr16k|!!" || true
     each_model grounding_one | grep -E "B1_EN_lr16k|!!" || true
     grep -h "coco/bbox_mAP:" "$WD"/2026*/*.log | sed 's/.*Iter(val) \[[0-9/ ]*\]//' | tail -8 > "$RES/logs/b1_val_curve.txt" || true
-    echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json; chạy lại 'ci' để cập nhật bảng" ;;
+    mkdir -p "$RES/b1_lr16k"   # giữ lại trên Drive: checkpoint best (~0,7 GB, không optimizer) + log, không chép iter_*.pth
+    cp -n "$WD"/best_coco_bbox_mAP_iter_*.pth "$RES/b1_lr16k/" 2>/dev/null || true
+    cp -rn "$WD"/2026* "$RES/b1_lr16k/" 2>/dev/null || true
+    echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json, checkpoint best + log ở $RES/b1_lr16k; chạy lại 'ci' để cập nhật bảng" ;;
   *) echo "MODE: check | infer | siglip | grounding | ci | b1"; exit 1 ;;
 esac
