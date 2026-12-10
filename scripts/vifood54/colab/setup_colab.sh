@@ -44,6 +44,8 @@ else
   rm -rf /content/mmcv_src && mkdir -p /content/mmcv_src && cd /content/mmcv_src
   URL=$(python -c "import json,urllib.request as u;d=json.load(u.urlopen('https://pypi.org/pypi/mmcv/2.2.0/json'));print([x['url'] for x in d['urls'] if x['packagetype']=='sdist'][0])")
   curl -sSL "$URL" -o mmcv.tgz && tar -xzf mmcv.tgz && cd mmcv-2.2.0 && sed -i 's/c++14/c++17/g' setup.py
+  # Python 3.13 (PEP 667): exec() không còn ghi vào locals() -> get_version() của mmcv lỗi KeyError '__version__'
+  sed -i "s/exec(compile(f.read(), version_file, 'exec'))/ns = {}; exec(compile(f.read(), version_file, 'exec'), ns)/; s/return locals()\['__version__'\]/return ns['__version__']/" setup.py
   J=$(( $(nproc) < 8 ? $(nproc) : 8 ))
   echo "build mmcv cho sm 7.5/8.0/8.9 với $J tiến trình (log: /content/mmcv_build.log)"
   MMCV_WITH_OPS=1 FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST="7.5;8.0;8.9" MAX_JOBS=$J \
