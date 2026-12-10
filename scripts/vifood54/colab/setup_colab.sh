@@ -14,6 +14,13 @@ log() { echo; echo "== $(date +%H:%M:%S) $*"; }
 [ -d "$ROOT/.git" ] || { echo "!! chưa git clone repo vào $ROOT"; exit 1; }
 
 log "1/5 GPU + torch"
+# Colab bản mới (Python 3.13, torch 2.14) quá mới cho mmcv 2.2.0 -> cài torch như server nhóm (2.10.0, torchvision 0.25.0).
+# Bánh xe CUDA chọn theo nvcc của máy (12.x -> cu128, 13.x -> cu130) để build mmcv không lệch CUDA. TORCH_PIN=0 để giữ torch Colab.
+if [ "${TORCH_PIN:-1}" = 1 ] && ! python -c "import torch,sys; sys.exit(0 if torch.__version__.startswith('2.10.0') else 1)" 2>/dev/null; then
+  NV=$(nvcc --version 2>/dev/null | sed -n 's/.*release \([0-9]*\)\..*/\1/p'); CU=cu128; [ "$NV" = 13 ] && CU=cu130
+  echo "cài torch 2.10.0 ($CU, nvcc $NV) thay cho $(python -c 'import torch;print(torch.__version__)')"
+  pip install -q torch==2.10.0 torchvision==0.25.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/$CU
+fi
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || echo "(không có GPU — chỉ dựng môi trường)"
 python -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cuda)"
 echo "CPU: $(nproc) nhân"
@@ -33,7 +40,7 @@ if python -c "from mmcv.ops import MultiScaleDeformableAttention" 2>/dev/null; t
 elif ls "$W"/mmcv-2.2.0-*.whl >/dev/null 2>&1; then
   pip install -q "$W"/mmcv-2.2.0-*.whl
 else
-  pip install -q "setuptools<70"
+  pip install -q "setuptools>=77,<81"  # torch mới cần >=77; mmcv setup.py còn dùng pkg_resources (bỏ ở 81)
   rm -rf /content/mmcv_src && mkdir -p /content/mmcv_src && cd /content/mmcv_src
   URL=$(python -c "import json,urllib.request as u;d=json.load(u.urlopen('https://pypi.org/pypi/mmcv/2.2.0/json'));print([x['url'] for x in d['urls'] if x['packagetype']=='sdist'][0])")
   curl -sSL "$URL" -o mmcv.tgz && tar -xzf mmcv.tgz && cd mmcv-2.2.0 && sed -i 's/c++14/c++17/g' setup.py
