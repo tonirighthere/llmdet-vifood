@@ -195,7 +195,7 @@ with open(sys.argv[2], 'w') as f:  # mục lục để Claude đối chiếu
     for i in infos: f.write(f'{i.file_size}\t{i.filename}\n')
 c = collections.Counter('/'.join(i.filename.split('/')[:4]) for i in infos)
 print(f'{len(infos)} file, {sum(i.file_size for i in infos)/2**30:.1f} GB'); [print(f'  {n:5d} {k}') for k, n in c.most_common(25)]
-PAT = ['grounding_data/vifood54/annotations_ov_en/*', 'grounding_data/vifood54/annotations_en/*', 'grounding_data/vifood54/ov_night/*',
+PAT = ['grounding_data/vifood54/annotations_ov_en/*', 'grounding_data/vifood54/annotations_ov_en_goc/*', 'grounding_data/vifood54/annotations_en/*', 'grounding_data/vifood54/ov_night/*',
        'llmdet_vietnamese_food/work_dirs/vifood54_ov_en_test_*/preds.pkl',  # preds EN tập đóng cũ đã có ở old_dets
        'llmdet_vietnamese_food/work_dirs/*/vis_data/config.py', 'llmdet_vietnamese_food/work_dirs/*/*.log']
 t0, n, b = time.time(), 0, 0
@@ -204,7 +204,12 @@ for i in infos:
         z.extract(i, '.'); n += 1; b += i.file_size
 print(f'giải nén {n} file ({b/2**30:.1f} GB) trong {time.time()-t0:.0f} s; không ghi đè file đã có')
 PY
-    ls grounding_data/vifood54/annotations_ov_en/pseudo_goc/ 2>/dev/null || echo "!! zip không có pseudo_goc" ;;
+    PGD=$G/annotations_ov_en/pseudo_goc; SRC=$G/annotations_ov_en_goc   # thành viên để bản gốc ở annotations_ov_en_goc/
+    if [ ! -d "$PGD" ] && [ -f "$SRC/train_od_pseudo.jsonl" ]; then
+      mkdir -p "$PGD"
+      for f in train_od_pseudo.jsonl train_od_rfs_pseudo.jsonl class_drop_pseudo.json label_map_pseudo.json; do cp "$SRC/$f" "$PGD/$f"; done
+    fi
+    ls -la "$PGD" 2>/dev/null || { echo "!! zip không có pseudo_goc / annotations_ov_en_goc"; exit 1; } ;;
   goc)   # mục 4: OV-S1P-gốc-EN-lr, checkpoint lên Drive (giữ 2 iter gần nhất + best -> ~4,5 GB)
     WD=${LR_WD:-$VDRIVE/runs/vifood54_ov_goc_od_en_lr}; mkdir -p "$WD"
     [ -d $G/annotations_ov_en/pseudo_goc ] || { echo "!! thiếu pseudo_goc: chạy 'data2' trước"; exit 1; }
