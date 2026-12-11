@@ -6,9 +6,15 @@
 #   bash scripts/vifood54/colab/run_gvhd_colab.sh grounding  # mục 7: grounding có --dump (~20 phút/mô hình L4)
 #   bash scripts/vifood54/colab/run_gvhd_colab.sh ci         # mục 7: CI 1.000 mẫu (CPU, ~30-40 phút)
 #   bash scripts/vifood54/colab/run_gvhd_colab.sh b1         # mục 3: train tiếp B1-EN-lr 10k -> 16k (~3 h L4), test, grounding
+# Đợt 2 (sau khi có vifood54_handoff_data_and_preds.zip):
+#   data2   giải nén CHỈ phần cần (annotations_ov_en gồm pseudo_goc, preds OV/EN cũ, ov_night) từ zip 16 GB
+#   goc     mục 4: OV-S1P-gốc-EN-lr 16k (~4,5 h L4) -> test -> dets; sau đó chạy 'siglip' rồi 'ci'
+#   val     mục 6: grounding trên VAL cho B1-EN-lr16k và B3b-EN-lr (chọn mô hình cho app)
+#   vlm57   mục 6: chạy lại mục 5.7 (prompt do VLM chọn) bằng cache Gemini cho 2 mô hình trên, không gọi API
+#   ci_old  mục 7: CI 1.000 mẫu cho bảng OV lr cũ (OV-S1P 2 seed, gốc cũ, OV-W, SigLIP cũ)
 # Chạy lại một mode là an toàn: bước nào đã có kết quả thì bỏ qua.
 set -euo pipefail
-MODE=${1:?check | infer | siglip | grounding | ci | b1}
+MODE=${1:?check | infer | siglip | grounding | ci | b1 | data2 | goc | val | vlm57 | ci_old}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd); cd "$ROOT"
 VDRIVE=${VDRIVE:-/content/drive/MyDrive/vifood}
 RES=${RES:-$VDRIVE/results_gvhd}
@@ -108,16 +114,19 @@ case $MODE in
   infer) each_model infer_one; cat "$RES/logs/sanity.txt" ;;
   siglip)
     [ -f huggingface/siglip-so400m-patch14-384/model.safetensors ] || { echo "!! chạy setup với NEED_SIGLIP=1 trước"; exit 1; }
-    for t in s1 s1p; do
-      N=$([ $t = s1 ] && echo OV_S1_EN_lr || echo OV_S1P_EN_lr); P=$W/vifood54_ov_en_test_${t}_lr/preds.pkl
-      [ -f "$P" ] || { echo "!! chưa có $P, chạy 'infer' trước"; exit 1; }
+    for t in s1 s1p goc; do
+      case $t in s1) N=OV_S1_EN_lr ;; s1p) N=OV_S1P_EN_lr ;; goc) N=OV_goc_EN_lr ;; esac
+      P=$W/vifood54_ov_en_test_${t}_lr/preds.pkl
+      [ -f "$P" ] || { echo "  (bỏ qua $N: chưa có $P)"; continue; }
       for txt in name_def name; do
         J=$RES/dets/${N}+SigLIP_$txt.json
         [ -f "$J" ] && continue
         log "SigLIP $N ($txt)"; T0=$(date +%s)
+        nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 500 > /tmp/vram_$$.txt 2>/dev/null & VP=$!
         python $S/ov_siglip_rescore.py --name "$N" --pred "$P" --gt $A/instances_test.json --ov $OVC --text $txt \
           --save "v3:$J" --out "$RES/EVAL_OV_SIGLIP_EN_lr.md" 2>&1 | tail -4
-        echo "$N $txt: $(( $(date +%s) - T0 )) s cho 414 ảnh (lần đầu = gồm tính SigLIP; có cache thì gần 0)" | tee -a "$RES/logs/siglip_time.txt"
+        kill $VP 2>/dev/null; VMAX=$(sort -n /tmp/vram_$$.txt | tail -1)
+        echo "$N $txt: $(( $(date +%s) - T0 )) s cho 414 ảnh, VRAM đỉnh ${VMAX:-?} MiB (lần đầu = gồm nạp SigLIP + tính; có cache thì gần 0)" | tee -a "$RES/logs/siglip_time.txt"
       done
     done
     nvidia-smi --query-gpu=memory.used --format=csv | tee -a "$RES/logs/siglip_time.txt" ;;
@@ -135,13 +144,14 @@ case $MODE in
     python $S/analyze_eval.py --gt $A/instances_test.json "${ARGS[@]}" --baseline "$B1,B3b_EN_lr,B1_EN,B3b_EN" \
       --bootstrap 1000 --out "$RES/EVAL_CI_CLOSED_EN_all.md" > "$RES/logs/ci_closed.log" 2>&1 &
     OVA=()
-    for n in OV_S1_EN_lr OV_S1P_EN_lr OV_S1_EN_lr+SigLIP_name_def OV_S1P_EN_lr+SigLIP_name_def \
-             OV_S1_EN_lr+SigLIP_name OV_S1P_EN_lr+SigLIP_name; do
+    for n in OV_S1_EN_lr OV_S1P_EN_lr OV_goc_EN_lr OV_S1_EN_lr+SigLIP_name_def OV_S1P_EN_lr+SigLIP_name_def \
+             OV_goc_EN_lr+SigLIP_name_def OV_S1_EN_lr+SigLIP_name OV_S1P_EN_lr+SigLIP_name OV_goc_EN_lr+SigLIP_name; do
       [ -f "$D/$n.json" ] && OVA+=(--pred "$n=$D/$n.json")
     done
     OVA+=(--pred "${B1}*=$D/$B1.json" --pred "B3b_EN_lr*=$D/B3b_EN_lr.json")
     log "CI từ vựng mở lr đúng (mốc OV_S1_EN_lr, OV_S1P_EN_lr, OV_S1P_EN_lr+SigLIP_name_def)"
     BL=OV_S1_EN_lr,OV_S1P_EN_lr; [ -f "$D/OV_S1P_EN_lr+SigLIP_name_def.json" ] && BL="$BL,OV_S1P_EN_lr+SigLIP_name_def"
+    [ -f "$D/OV_goc_EN_lr.json" ] && BL="$BL,OV_goc_EN_lr"
     python $S/eval_ov.py --gt $A/instances_test.json --ov $OVC "${OVA[@]}" --baseline "$BL" --bootstrap 1000 \
       --out "$RES/EVAL_OV_EN_lr_CI.md" > "$RES/logs/ci_ov.log" 2>&1 &
     GD=(); for f in "$RES"/grounding/g_*.jsonl; do [ -s "$f" ] && GD+=(--dump "$f"); done
@@ -175,5 +185,66 @@ PY
     cp -n "$WD"/best_coco_bbox_mAP_iter_*.pth "$RES/b1_lr16k/" 2>/dev/null || true
     cp -rn "$WD"/2026* "$RES/b1_lr16k/" 2>/dev/null || true
     echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json, checkpoint best + log ở $RES/b1_lr16k; chạy lại 'ci' để cập nhật bảng" ;;
-  *) echo "MODE: check | infer | siglip | grounding | ci | b1"; exit 1 ;;
+  data2)   # chỉ giải nén phần cần từ zip 16 GB (đọc mục lục qua Drive, không chép cả zip xuống)
+    Z=$VDRIVE/data/vifood54_handoff_data_and_preds.zip
+    [ -f "$Z" ] || { echo "!! thiếu $Z (thêm lối tắt vào vifood/data)"; exit 1; }
+    python - "$Z" "$RES/logs/data2_toc.txt" <<'PY'
+import collections, fnmatch, os, sys, time, zipfile
+z = zipfile.ZipFile(sys.argv[1]); infos = [i for i in z.infolist() if not i.is_dir()]
+with open(sys.argv[2], 'w') as f:  # mục lục để Claude đối chiếu
+    for i in infos: f.write(f'{i.file_size}\t{i.filename}\n')
+c = collections.Counter('/'.join(i.filename.split('/')[:4]) for i in infos)
+print(f'{len(infos)} file, {sum(i.file_size for i in infos)/2**30:.1f} GB'); [print(f'  {n:5d} {k}') for k, n in c.most_common(25)]
+PAT = ['grounding_data/vifood54/annotations_ov_en/*', 'grounding_data/vifood54/annotations_en/*', 'grounding_data/vifood54/ov_night/*',
+       'llmdet_vietnamese_food/work_dirs/vifood54_ov_en_test_*/preds.pkl',  # preds EN tập đóng cũ đã có ở old_dets
+       'llmdet_vietnamese_food/work_dirs/*/vis_data/config.py', 'llmdet_vietnamese_food/work_dirs/*/*.log']
+t0, n, b = time.time(), 0, 0
+for i in infos:
+    if any(fnmatch.fnmatch(i.filename, p) for p in PAT) and not os.path.exists(i.filename):
+        z.extract(i, '.'); n += 1; b += i.file_size
+print(f'giải nén {n} file ({b/2**30:.1f} GB) trong {time.time()-t0:.0f} s; không ghi đè file đã có')
+PY
+    ls grounding_data/vifood54/annotations_ov_en/pseudo_goc/ 2>/dev/null || echo "!! zip không có pseudo_goc" ;;
+  goc)   # mục 4: OV-S1P-gốc-EN-lr, checkpoint lên Drive (giữ 2 iter gần nhất + best -> ~4,5 GB)
+    WD=${LR_WD:-$VDRIVE/runs/vifood54_ov_goc_od_en_lr}; mkdir -p "$WD"
+    [ -d $G/annotations_ov_en/pseudo_goc ] || { echo "!! thiếu pseudo_goc: chạy 'data2' trước"; exit 1; }
+    log "train OV-S1P-gốc-EN-lr 16k (AUTO_RESUME), log trong $WD"
+    EXTRA_CFG="default_hooks.checkpoint.max_keep_ckpts=2" LR_WD="$WD" bash $S/run_ov_lr.sh goc 2>&1 | tee -a "$RES/logs/train_goc_lr.log" \
+      | grep -E "box novel|Iter\(train\).*000/|coco/bbox_mAP:|XONG|!!" || true
+    [ -f "$WD/iter_16000.pth" ] || { echo "!! chưa đủ 16000 iter, chạy lại mode goc để train tiếp"; exit 1; }
+    to_dets OV_goc_EN_lr "$W/vifood54_ov_en_test_goc_lr/preds.pkl" | tee -a "$RES/logs/sanity.txt"
+    grep -h "coco/bbox_mAP:" "$WD"/2026*/*.log | grep -o "coco/bbox_mAP: [0-9.]*" > "$RES/logs/goc_val_curve.txt" || true
+    mkdir -p "$RES/goc_lr"; cp -n "$WD"/best_coco_bbox_mAP_iter_*.pth "$RES/goc_lr/" 2>/dev/null; cp -rn "$WD"/2026* "$RES/goc_lr/" 2>/dev/null
+    echo "XONG goc -> chạy 'siglip' (thêm hàng gốc-lr) rồi 'ci'" ;;
+  val)   # mục 6: grounding VAL cho 2 ứng viên app; quy tắc chọn ghi trước: R@1 L2 val cao hơn, chênh < 0,01 thì mAP val cao hơn
+    for x in "B1_EN_lr16k $RES/b1_lr16k" "B3b_EN_lr $ROOT/$W/vifood54_b3b_ft_en_lrfix"; do
+      set -- $x; ck=$(ls $2/best_coco_bbox_mAP_iter_*.pth 2>/dev/null | sort -V | tail -1); D=$RES/grounding/gval_$1.jsonl
+      [ -z "$ck" ] && { echo "!! không có checkpoint $2"; continue; }; [ -s "$D" ] && continue
+      log "grounding VAL $1 <- $ck"
+      (cd llmdet_vietnamese_food && PYTHONPATH=. python ../$S/eval_grounding.py --lang en --config "$CFG" --ann "../$A/val_vg_cap.jsonl" \
+        --model "$1=$ck" --dump "$D.part" --out "$RES/grounding/EVAL_GROUNDING_VAL_$1.md") > "$RES/logs/gval_$1.log" 2>&1 && mv "$D.part" "$D"
+    done
+    python $S/grounding_ci.py --dump "$RES/grounding/gval_B1_EN_lr16k.jsonl" --dump "$RES/grounding/gval_B3b_EN_lr.jsonl" \
+      --baseline B3b_EN_lr --out "$RES/EVAL_GROUNDING_CI_val.md" | sed -n '1,20p' ;;
+  vlm57)   # mục 6: mục 5.7 bằng cache Gemini (vlm_prompt_test.jsonl), không gọi API
+    mkdir -p $W/vifood54_b1_od_en_lr && cp -n "$RES"/b1_lr16k/best_coco_bbox_mAP_iter_*.pth $W/vifood54_b1_od_en_lr/
+    for m in "B1-EN-lr: chỉ OD, mAP cao nhất khi prompt là tên món|b1lr16k" "B3b-EN-lr: OD + caption, tìm món theo câu tốt nhất (mặc định)|b3blr"; do
+      name=${m%|*}; tag=${m#*|}; [ -f "$RES/EVAL_VLM_PROMPT_VARIANTS_$tag.md" ] && continue
+      mkdir -p $W/vifood54_t9_$tag; log "5.7 lại với $tag"
+      (cd llmdet_vietnamese_food && PYTHONPATH=. python ../$S/eval_vlm_prompt_variants.py --model "$name" \
+        --dets work_dirs/vifood54_t9_$tag/dets.pkl --out "$RES/EVAL_VLM_PROMPT_VARIANTS_$tag.md") > "$RES/logs/vlm57_$tag.log" 2>&1 \
+        || { echo "!! 5.7 $tag lỗi"; tail -5 "$RES/logs/vlm57_$tag.log"; }
+    done ;;
+  ci_old)   # mục 7: CI 1.000 mẫu, Δ thực tế cho các bảng OV lr cũ (5.6, 5.6.1, 5.6.3)
+    OO=(); for d in $W/vifood54_ov_en_test_*/preds.pkl; do s=$(basename "$(dirname "$d")"); s=${s#vifood54_ov_en_test_}
+      case $s in *_lr|*_lr_*) continue ;; esac; OO+=(--pred "OV_$s=$d"); done
+    for j in $G/ov_night/siglip_v3_namedef_s1.json $G/ov_night/siglip_v3_namedef_s1p.json; do
+      [ -f "$j" ] && OO+=(--pred "OV_$(basename "$j" .json | sed 's/siglip_v3_namedef_//')+SigLIP=$j"); done
+    [ -f "$RES/old_dets/B3b_EN.json" ] && OO+=(--pred "B3b_EN*=$RES/old_dets/B3b_EN.json")
+    printf '%s\n' "${OO[@]}" | grep -v -- '^--pred$' | cut -d= -f1 | tee "$RES/logs/ci_old_models.txt"
+    BL=$(for b in OV_s1 OV_s1p; do printf '%s\n' "${OO[@]}" | grep -q "^$b=" && echo -n "$b,"; done); BL=${BL%,}
+    log "CI OV lr cũ (mốc $BL)"
+    python $S/eval_ov.py --gt $A/instances_test.json --ov $OVC "${OO[@]}" --baseline "$BL" --bootstrap 1000 \
+      --out "$RES/EVAL_OV_EN_old_CI.md" > "$RES/logs/ci_ov_old.log" 2>&1; tail -3 "$RES/logs/ci_ov_old.log" ;;
+  *) echo "MODE: check | infer | siglip | grounding | ci | b1 | data2 | goc | val | vlm57 | ci_old"; exit 1 ;;
 esac

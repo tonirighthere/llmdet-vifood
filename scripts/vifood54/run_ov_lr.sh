@@ -54,7 +54,7 @@ fi
 export AUTO_RESUME=1
 for TRY in 1 2 3 4 5 6; do
   [ -f "$WD/iter_16000.pth" ] && break
-  python mmdet_train.py "$CFG" --work-dir "$WD" --amp --cfg-options auto_scale_lr.enable=False && continue
+  python mmdet_train.py "$CFG" --work-dir "$WD" --amp --cfg-options auto_scale_lr.enable=False ${EXTRA_CFG:-} && continue
   echo "!! train lỗi (lần $TRY), chờ 5 phút rồi train tiếp từ checkpoint gần nhất"; sleep 300
 done
 [ -f "$WD/iter_16000.pth" ] || { echo "!! train chưa đủ 16000 iter sau 6 lần, không test"; exit 1; }
