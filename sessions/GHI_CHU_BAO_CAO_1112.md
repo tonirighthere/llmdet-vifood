@@ -150,3 +150,9 @@ Khoảng cách tới oracle (+0,15…+0,24) = giới hạn do VLM nhận sai mó
 ## 10. Mục 7 — CI bảng OV lr cũ (1.000 mẫu, thay CI 300 mẫu ở 5.6.1/5.6.3)
 Mốc OV-S1P (lr cũ, AP_novel 0,377): gốc +0,008 [−0,025; +0,035]; seed 2 −0,003 [−0,025; +0,013] (ổn định);
 OV-W ≈ OV-S1 (−0,001); S1P+SigLIP +0,187 [+0,133; +0,247]; S1+SigLIP +0,325 so S1.
+
+## 11. Bổ sung 12/12 — kiểm tra demo (bench_demo.py, Colab L4) → báo cáo v2.7
+- Detector tập đóng B3b-EN-lr: 222 ms/ảnh (trung vị), VRAM đỉnh 1.146 MiB.
+- OV-S1P-EN-lr: 224 ms/ảnh; + SigLIP: 1.335 ms/ảnh (SigLIP +1.111 ms), VRAM đỉnh 3.870 MiB; trọng số SigLIP fp16 1.692 MiB
+  (câu "khoảng 1 GB" ở v2.6 là sai, đã thay ở 5.6.3, 6.4, 7.2).
+- 6/6 ảnh ví dụ đúng bộ món khi khoanh theo caption đã lưu; thiếu khóa Gemini → lỗi sau 0,37 s, dùng prompt 54 lớp.

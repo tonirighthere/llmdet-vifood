@@ -15,9 +15,9 @@ Tài liệu này thay bản 1 (`BAN_GIAO_THANH_VIEN_1212.md`). Đọc theo thứ
 | 2 | Tách 4 nhóm giám sát, bỏ gọi pseudo-box là zero-shot | ✅ Xong | Báo cáo 4.4; app đổi tên tab |
 | 3 | B1-EN-lr huấn luyện đủ 16.000 vòng | ✅ Xong | best vòng 14.000, mAP test **0,543** |
 | 4 | OV-S1P-gốc-EN-lr (pseudo-box không lọc, lr đúng) | ✅ Xong | AP_novel **0,495** |
-| 5 | SigLIP ở lr đúng + độ trễ | ✅ Số xong; ⏳ VRAM | 0,071→0,348; 0,556→0,608; ~1,3 s/ảnh (L4) |
+| 5 | SigLIP ở lr đúng + độ trễ | ✅ Xong | 0,071→0,348; 0,556→0,608; trọng số 1.692 MiB, +1,1 s/ảnh (L4, bench_demo 12/12) |
 | 6 | Chọn mô hình app theo val; kiểm thử Gemini thật | ✅ Chọn xong; ⏳ kiểm thử | Mặc định **B3b-EN-lr** (R@1 L2 val 0,896) |
-| 7 | Khoảng tin cậy đúng cách (Δ thực tế, 1.000 mẫu) | ✅ Xong | Mọi bảng báo cáo v2.6 |
+| 7 | Khoảng tin cậy đúng cách (Δ thực tế, 1.000 mẫu) | ✅ Xong | Mọi bảng báo cáo v2.7 |
 | 8 | Mẫu báo cáo của trường, trích dẫn [n] | ⏳ Chờ mẫu trường | Tài liệu tham khảo đã sửa năm, mục 27–31 |
 | 9 | Giới hạn dinh dưỡng / dị ứng | ✅ Xong | Báo cáo 4.5, 5.9, 7.2; app hiện ở đầu trang và dưới kết quả |
 
@@ -42,7 +42,7 @@ Tài liệu này thay bản 1 (`BAN_GIAO_THANH_VIEN_1212.md`). Đọc theo thứ
 2. "Lọc pseudo-box bằng SigLIP không cần" → **chỉ đúng ở lr cũ**; ở lr đúng bản lọc hơn 0,061, gần như toàn bộ
    do lớp cơm tấm (0,111 vs 0,497).
 
-### 0.3. Rà soát demo (12/12, rà mã nguồn, chưa chạy trên GPU)
+### 0.3. Rà soát demo (12/12: rà mã nguồn + chạy bench_demo trên Colab L4; chưa chạy giao diện với Gemini thật)
 
 | # | Điểm kiểm | Kết quả | Xử lý |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Tài liệu này thay bản 1 (`BAN_GIAO_THANH_VIEN_1212.md`). Đọc theo thứ
 | D6 | Dự phòng khi Gemini lỗi | ✅ Thiếu khóa / 429 / 503 / 504 / quá 60 s → prompt 54 lớp, ghi rõ trên giao diện | A3 thử 1 ca |
 | D7 | Chạy demo trên Colab | ⚠️ Trước đây chỉ chạy được trên server (không có link công khai) → **đã thêm** `GRADIO_SHARE=1` và mode `app` | dùng cho A3 nếu 191 bận |
 | D8 | Kiểm tự động không giao diện | **Mới:** `scripts/vifood54/bench_demo.py` (mode `bench`): kiểm checkpoint, đo độ trễ + VRAM, chạy 6 ảnh ví dụ theo caption, thử dự phòng | A2 |
-| D9 | Hiệu năng | Detector ~0,3 s/ảnh (3090); SigLIP ~1,3 s/ảnh (L4, đo theo lô); Gemini 18–30 s/ảnh, là phần chậm nhất | A2 đo lại theo đúng luồng app |
+| D9 | Hiệu năng (đo 12/12, L4, `results_gvhd/logs/BENCH_DEMO.md`) | ✅ Detector 222 ms/ảnh, VRAM đỉnh 1.146 MiB; OV + SigLIP 1.335 ms/ảnh (SigLIP +1.111 ms), VRAM đỉnh 3.870 MiB, trọng số SigLIP 1.692 MiB; 6/6 ảnh ví dụ đúng bộ món; dự phòng khi thiếu khóa trả lỗi sau 0,37 s. Gemini 18–30 s/ảnh vẫn là phần chậm nhất | A1 bước 4 đo thêm trên 3090 (tùy chọn) |
 | D10 | Chưa từng chạy đầu–cuối với Gemini thật + B3b-EN-lr | ⏳ | **A3 (bắt buộc trước bảo vệ)** |
 | D11 | Phông chữ nhãn | Dùng `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`; máy thiếu phông thì nhãn tiếng Việt lỗi | A1 kiểm `ls` file phông |
 
@@ -65,8 +65,8 @@ Tài liệu này thay bản 1 (`BAN_GIAO_THANH_VIEN_1212.md`). Đọc theo thứ
 | Thứ | Vị trí |
 |---|---|
 | Mã nguồn | GitHub `tonirighthere/llmdet-vifood`, nhánh `vifood54-en-pipeline` (commit mới nhất sau khi Trường push hôm nay) |
-| Báo cáo mới nhất | `Bao_Cao_N3_KHMT_Do_an_KH02_v2.6.docx` (Trường gửi; máy Trường: `E:\LLMDet_v3\`) |
-| Script tạo v2.6 từ v2.5 | `edit_v26.py` (tái lập mọi thay đổi; không sửa tay file docx) |
+| Báo cáo mới nhất | `Bao_Cao_N3_KHMT_Do_an_KH02_v2.7.docx` (= v2.6 + số đo SigLIP và kiểm tra demo ở 5.6.3, 6.4, 7.2) |
+| Script tạo báo cáo | `sessions/edit_v26.py` (v2.5→v2.6), `sessions/edit_v27.py` (v2.6→v2.7); không sửa tay file docx |
 | Kết quả đánh giá | Drive `MyDrive/vifood/results_gvhd/` (EVAL_*.md, `dets/`, `grounding/`, `logs/`) |
 | Checkpoint mới | `results_gvhd/b1_lr16k/best_coco_bbox_mAP_iter_14000.pth` (~700 MB); `results_gvhd/goc_lr/best_coco_bbox_mAP_iter_16000.pth` |
 | Ghi chú cho báo cáo | `sessions/GHI_CHU_BAO_CAO_1112.md`, `sessions/KET_QUA_COLAB_1012.md` |
@@ -76,12 +76,12 @@ Tài liệu này thay bản 1 (`BAN_GIAO_THANH_VIEN_1212.md`). Đọc theo thứ
 
 ## 2. Việc giao
 
-Thứ tự: **A1 → A2 → A3**; **A4** làm song song bất cứ lúc nào. **A5** là việc của Trường.
+Thứ tự: **A1 → A3** (A2 đã xong); **A4** làm song song bất cứ lúc nào. **A5** là việc của Trường.
 Mỗi việc có: mục tiêu · điều kiện trước · các bước · kiểm tra đúng/sai · đầu ra · tiêu chí xong.
 
 ### A1. Triển khai bản mới lên server 191 (≈ 30 phút, không cần GPU) — mã tracker p3j
 
-**Mục tiêu:** app trên 191 chạy đúng mô hình và số liệu của báo cáo v2.6.
+**Mục tiêu:** app trên 191 chạy đúng mô hình và số liệu của báo cáo v2.7.
 **Điều kiện trước:** Trường đã push (mục 2 của tin nhắn Trường); quyền ghi `work_dirs` trên 191.
 
 1. Cập nhật mã:
@@ -120,7 +120,7 @@ Mỗi việc có: mục tiêu · điều kiện trước · các bước · ki�
 chụp toàn bộ traceback trong `tmux attach -t vifood54_app`, gửi Trường; không sửa mã trên server.
 **Đầu ra:** `sessions/A1_191_1212.md` (md5, ảnh chụp 3 tab). **Xong khi:** 6 bước đúng.
 
-### A2. Đo VRAM và độ trễ SigLIP (≈ 15 phút GPU) — mã tracker p2c
+### A2. Đo VRAM và độ trễ SigLIP — ✅ ĐÃ XONG 12/12 (Trường, Colab L4); chỉ chạy lại trên 3090 nếu muốn có số của server — mã tracker p2c
 
 **Trường làm được ngay trên Colab** (không cần 191). Chỉ giao thành viên nếu Trường chưa làm.
 
@@ -172,12 +172,12 @@ Trường ngay (có thể do tham số API).
 ô đang chạy thì runtime không bị ngắt vì "không hoạt động").
 **Xong khi:** 25–30 dòng log + đủ ảnh chụp + LOG.md.
 
-### A4. Rà soát báo cáo v2.6 (≈ 1,5 giờ, làm song song) — mã tracker p3i
+### A4. Rà soát báo cáo v2.7 (≈ 1,5 giờ, làm song song) — mã tracker p3i
 
 **Nguyên tắc:** chỉ ghi lỗi, không sửa file docx (Claude sửa bằng script để mọi phiên bản tái lập được).
-Ghi vào bảng: `mục | đoạn/ô (trích 5–10 chữ) | đang ghi | đúng phải là | nguồn (file EVAL + dòng)`.
+Soát trên **v2.7**. Ghi vào bảng: `mục | đoạn/ô (trích 5–10 chữ) | đang ghi | đúng phải là | nguồn (file EVAL + dòng)`.
 
-Đối chiếu từng số với bảng 0.2. Danh sách chỗ đã sửa ở v2.6 (soát hết, theo thứ tự):
+Đối chiếu từng số với bảng 0.2. Danh sách chỗ đã sửa ở v2.6 và v2.7 (soát hết, theo thứ tự):
 1. **Tóm tắt** – đoạn 2 (0,543), đoạn 3 (bước 1, câu mới về detector lr đúng), đoạn 5 (90%, gốc 0,495, SigLIP 0,608).
 2. **1.4 Đóng góp** – ý 1 (VLM), ý 6 (90% / 0,618 / 0,608), ý 7 (+0,160).
 3. **4.1** – câu "0,384 lên 0,543". **4.3.6** – bảng run -lr (dòng B1-EN-lr, dòng mới OV-S1P-gốc-EN-lr), bảng hai nhóm.
@@ -193,14 +193,14 @@ Ghi vào bảng: `mục | đoạn/ô (trích 5–10 chữ) | đang ghi | đúng 
     năng (dòng SigLIP), 6.5.
 12. **7.1** – bước 1, bước 2, từ vựng mở, bảng RQ (RQ1, RQ3, RQ6). **7.2** – SigLIP, ứng dụng, seed, lr, khoảng tin cậy.
 13. **7.3** – bảng ưu tiên. **Phụ lục B, C, D, E** – dòng Colab mới.
+14. **v2.7** – 5.6.3 đoạn chi phí SigLIP; 6.4 dòng SigLIP trong bảng hiệu năng + đoạn mới "Kiểm tra tự động trên L4"; 7.2 ý SigLIP (đối chiếu `logs/BENCH_DEMO.md`).
 
-Soát thêm: câu nào còn ghi "0,520" mà **không** kèm "vòng 10.000 / bản 2.5" là lỗi; mọi "94%" phải đi cùng "bản 2.5".
-**Đầu ra:** `sessions/A4_soat_v26.md`. **Xong khi:** soát đủ 13 nhóm, kể cả khi không có lỗi (ghi "không lỗi").
+Soát thêm: không còn câu nào ghi "1 GB VRAM"; câu nào còn ghi "0,520" mà **không** kèm "vòng 10.000 / bản 2.5" là lỗi; mọi "94%" phải đi cùng "bản 2.5".
+**Đầu ra:** `sessions/A4_soat_v27.md`. **Xong khi:** soát đủ 14 nhóm, kể cả khi không có lỗi (ghi "không lỗi").
 
 ### A5. Việc của Trường (không giao)
 - **p3e:** gửi file mẫu báo cáo của trường + bảng phân công; sửa đoạn "gameplay" trong lời cảm ơn. Chặn p3f
   (gắn trích dẫn [n]) và bản nộp cuối.
-- **A2** trên Colab nếu muốn có số ngay.
 
 ### Tùy chọn (chỉ khi còn ≥ 3 ngày trước hạn nộp)
 | Việc | Vì sao | Chi phí |

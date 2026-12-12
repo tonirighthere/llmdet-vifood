@@ -246,7 +246,7 @@ xem lại từng box và gọi lại tên theo **tên + mô tả hình thái** c
 Trong nhóm giám sát yếu, OV-S1P-EN-lr đạt khoảng 90% trần (chênh −0,062, CI 95% −0,097…−0,023). Bỏ bước lọc
 pseudo-box bằng SigLIP thì còn 0,495. SigLIP chấm lại tên (cột phải): OV-S1-EN-lr 0,071 → 0,348;
 OV-S1P-gốc-EN-lr 0,495 → 0,583; OV-S1P-EN-lr 0,556 → **0,608** (≈ 98% trần, chưa phân biệt được với trần).
-SigLIP thêm khoảng 1,3 giây/ảnh (GPU L4).
+SigLIP thêm khoảng 1,1 giây/ảnh và ~1,7 GB VRAM (đo trên GPU L4).
 """
 
 

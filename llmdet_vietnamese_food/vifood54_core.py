@@ -200,7 +200,7 @@ _SIGLIP = []
 
 
 def load_siglip():
-    """SigLIP so400m fp16 (~1 GB VRAM), văn bản 54 lớp = tên EN + visual.definition (như lúc đo, name_def)."""
+    """SigLIP so400m fp16 (trọng số ~1,7 GB VRAM; +1,1 s/ảnh trên L4, bench_demo 12/12), văn bản 54 lớp = tên EN + visual.definition (như lúc đo, name_def)."""
     if not _SIGLIP:
         sys.path.insert(0, os.path.join(ROOT, 'scripts/vifood54'))
         from siglip_util import Siglip
