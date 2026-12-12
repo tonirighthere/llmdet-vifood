@@ -24,6 +24,7 @@ import vifood54_core as core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']
+_NO_SAMPLING = {'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-flash-latest'}
 TIMEOUT_S = int(os.environ.get('GEMINI_TIMEOUT_S', 45))  # mỗi model
 BUDGET_S = int(os.environ.get('GEMINI_BUDGET_S', 60))  # tổng mọi lần thử, quá thì bỏ (rơi về prompt 54 lớp)
 _CACHE = {}
@@ -122,8 +123,10 @@ def describe(img_rgb):
         try:
             res = client.models.generate_content(
                 model=m, contents=[pil, PROMPT],
+                # Gemini 3.6 Flash / 3.5 Flash-Lite trở đi bỏ temperature/top_p/top_k (tài liệu API Gemini) -> chỉ
+                # gửi temperature cho model cũ, tránh lỗi 400 làm app rơi về prompt 54 lớp.
                 config=types.GenerateContentConfig(
-                    response_mime_type='application/json', temperature=0.0,
+                    response_mime_type='application/json', **({} if m in _NO_SAMPLING else {'temperature': 0.0}),
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
             data = json.loads(re.sub(r'^```(json)?|```$', '', res.text.strip()).strip())
         except Exception as e:  # thử model tiếp theo

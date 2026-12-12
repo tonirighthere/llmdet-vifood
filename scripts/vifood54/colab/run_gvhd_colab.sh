@@ -12,9 +12,11 @@
 #   val     mục 6: grounding trên VAL cho B1-EN-lr16k và B3b-EN-lr (chọn mô hình cho app)
 #   vlm57   mục 6: chạy lại mục 5.7 (prompt do VLM chọn) bằng cache Gemini cho 2 mô hình trên, không gọi API
 #   ci_old  mục 7: CI 1.000 mẫu cho bảng OV lr cũ (OV-S1P 2 seed, gốc cũ, OV-W, SigLIP cũ)
+#   app     chạy demo trên Colab, link công khai *.gradio.live (GEMINI_API_KEY lấy từ Colab Secrets trong notebook)
+#   bench   kiểm tra demo không giao diện: checkpoint, độ trễ + VRAM detector / SigLIP, 6 ảnh ví dụ, dự phòng Gemini (~5 phút)
 # Chạy lại một mode là an toàn: bước nào đã có kết quả thì bỏ qua.
 set -euo pipefail
-MODE=${1:?check | infer | siglip | grounding | ci | b1 | data2 | goc | val | vlm57 | ci_old}
+MODE=${1:?check | infer | siglip | grounding | ci | b1 | data2 | goc | val | vlm57 | ci_old | bench | app}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd); cd "$ROOT"
 VDRIVE=${VDRIVE:-/content/drive/MyDrive/vifood}
 RES=${RES:-$VDRIVE/results_gvhd}
@@ -185,6 +187,18 @@ PY
     cp -n "$WD"/best_coco_bbox_mAP_iter_*.pth "$RES/b1_lr16k/" 2>/dev/null || true
     cp -rn "$WD"/2026* "$RES/b1_lr16k/" 2>/dev/null || true
     echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json, checkpoint best + log ở $RES/b1_lr16k; chạy lại 'ci' để cập nhật bảng" ;;
+  app)     # demo đầy đủ trên Colab: cần setup NEED_SIGLIP=1; khóa Gemini đặt ở biến môi trường, không ghi ra file
+    pip install -q gradio google-genai
+    mkdir -p $W/vifood54_b1_od_en_lr $W/vifood54_ov_goc_od_en_lr
+    cp -n "$RES"/b1_lr16k/best_coco_bbox_mAP_iter_14000.pth $W/vifood54_b1_od_en_lr/ 2>/dev/null || true
+    cp -n "$RES"/goc_lr/best_coco_bbox_mAP_iter_*.pth $W/vifood54_ov_goc_od_en_lr/ 2>/dev/null || true
+    [ -n "${GEMINI_API_KEY:-}" ] || echo "!! chưa có GEMINI_API_KEY: app vẫn chạy nhưng luôn dùng prompt 54 lớp"
+    cd llmdet_vietnamese_food && GRADIO_SHARE=1 python app_vifood54.py ;;
+  bench)   # A2 + smoke test demo; cần setup NEED_SIGLIP=1 và checkpoint B1-EN-lr 14k / goc-lr trong work_dirs
+    mkdir -p $W/vifood54_b1_od_en_lr $W/vifood54_ov_goc_od_en_lr
+    cp -n "$RES"/b1_lr16k/best_coco_bbox_mAP_iter_14000.pth $W/vifood54_b1_od_en_lr/ 2>/dev/null || true
+    cp -n "$RES"/goc_lr/best_coco_bbox_mAP_iter_*.pth $W/vifood54_ov_goc_od_en_lr/ 2>/dev/null || true
+    python $S/bench_demo.py --n "${BENCH_N:-30}" --out "$RES/logs/BENCH_DEMO.md" ;;
   data2)   # chỉ giải nén phần cần từ zip 16 GB (đọc mục lục qua Drive, không chép cả zip xuống)
     Z=$VDRIVE/data/vifood54_handoff_data_and_preds.zip
     [ -f "$Z" ] || { echo "!! thiếu $Z (thêm lối tắt vào vifood/data)"; exit 1; }

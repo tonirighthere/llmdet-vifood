@@ -107,3 +107,46 @@ Giữ nguyên lựa chọn đã chốt trên val (biến thể v3, văn bản na
 - Mục 6: R@1 L2 trên val của B1-EN-lr và B3b-EN-lr → chọn mô hình mặc định app; 5.7 chạy lại với mô hình đã chọn.
 - CI bảng OV lr cũ (OV-S1P 2 seed, gốc cũ) để thay CI 300 mẫu ở 5.6.1, 5.6.3.
 - VRAM SigLIP.
+
+---
+# BỔ SUNG 12/12 — kết quả đợt 2 (Colab 11/12)
+
+## 7. Mục 4 — OV-S1P-gốc-EN-lr (pseudo-box không lọc SigLIP, lr đúng)  ★ kết luận mới
+Train 16k, best theo val ở vòng 16.000. Test (AP_novel, CI 95%):
+
+| Mô hình | AP_novel | Δ so OV-S1P-EN-lr | + SigLIP name_def | Δ SigLIP |
+|---|---|---|---|---|
+| OV-S1P-EN-lr (pseudo-box lọc SigLIP) | 0,556 | mốc | 0,608 | +0,052 [+0,014; +0,092] |
+| **OV-S1P-gốc-EN-lr (không lọc)** | **0,495** | **−0,061 [−0,098; −0,029]** | **0,583** | **+0,089 [+0,053; +0,133]** |
+| Trần B1-EN-lr* | 0,618 | +0,062 | — | — |
+
+- **Ở lr đúng, lọc pseudo-box bằng SigLIP có ích rõ ràng (+0,061)**; ở lr cũ hai bản như nhau (gốc − lọc = +0,008 [−0,025; +0,035]).
+  → lr cũ che mất tác dụng của bước lọc. Viết lại câu ở 5.6.3/7.1.
+- Gần như toàn bộ khoảng cách đến từ **cơm tấm (broken rice): 0,111 (gốc) vs 0,497 (lọc)**; 7 lớp còn lại ±0,05.
+  Giải thích: pseudo-box cơm tấm bản gốc hay khoanh nhầm thành phần (sườn, trứng) → lọc SigLIP loại các box này.
+- Gốc-lr / trần = 80%; lọc-lr / trần = 90%.
+- Sau SigLIP, hai bản không còn phân biệt được: gốc+SigLIP − lọc+SigLIP = −0,024 [−0,051; +0,005].
+  SigLIP lúc suy luận bù phần lớn chênh lệch do không lọc.
+- mAP 54 lớp: gốc-lr 0,523, AP_base 0,528 (≈ S1P-lr; không hại base).
+- VRAM SigLIP: lần đo trả 0 MiB (bước siglip đã chạy trên máy cũ) → chưa có số, ghi "chưa đo" hoặc đo lại khi chạy app.
+
+## 8. Mục 6 — chọn mô hình cho app theo VAL (quy tắc định trước: R@1 L2 val)
+| Val (404 ảnh) | R@1 tên | R@1 L1 | R@1 L2 | R@1 L2+vị |
+|---|---|---|---|---|
+| B1-EN-lr16k | **0,910** | 0,761 | 0,649 | 0,672 |
+| B3b-EN-lr | 0,884 | **0,855** | **0,896** | **0,894** |
+Δ L2 (B1 − B3b) = −0,247 [−0,272; −0,219] → **mặc định app = B3b-EN-lr** (khớp kết quả test, nhưng chọn trên val).
+B1-EN-lr16k giữ làm lựa chọn "chỉ tên món" (tên: +0,026 [+0,011; +0,041]).
+
+## 9. Mục 6 — 5.7 chạy lại (prompt do Gemini chọn, cache, 199/414 ảnh có kết quả VLM)
+| Prompt | B1-EN-lr16k mAP | Δ vs 54 tên | B3b-EN-lr mAP | Δ vs 54 tên |
+|---|---|---|---|---|
+| 54 tên | 0,540 | — | 0,419 | — |
+| VLM (+ map + khó nhầm + all) | 0,487–0,495 | −0,045…−0,053 (CI chạm 0) | 0,471–0,474 | +0,052…+0,055 (CI chạm 0) |
+| Oracle (đúng nhãn ảnh) | 0,694 | +0,154 | 0,658 | +0,239 |
+Kết luận: prompt rút gọn do VLM giúp mô hình yếu (B3b) và hơi hại mô hình mạnh (B1); cả hai chưa có ý nghĩa thống kê.
+Khoảng cách tới oracle (+0,15…+0,24) = giới hạn do VLM nhận sai món → hướng cải thiện.
+
+## 10. Mục 7 — CI bảng OV lr cũ (1.000 mẫu, thay CI 300 mẫu ở 5.6.1/5.6.3)
+Mốc OV-S1P (lr cũ, AP_novel 0,377): gốc +0,008 [−0,025; +0,035]; seed 2 −0,003 [−0,025; +0,013] (ổn định);
+OV-W ≈ OV-S1 (−0,001); S1P+SigLIP +0,187 [+0,133; +0,247]; S1+SigLIP +0,325 so S1.

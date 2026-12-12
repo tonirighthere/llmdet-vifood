@@ -239,12 +239,14 @@ xem lại từng box và gọi lại tên theo **tên + mô tả hình thái** c
 | Trên tập test (175 box món mới) | AP món mới | AP 46 món cũ |
 |---|---:|---:|
 | OV-S1-EN-lr (chỉ học 46 món) | 0,071 | 0,527 |
-| **OV-S1P-EN-lr** — giám sát yếu (pseudo-box từ nhãn "ảnh có món X", không vẽ box) | **0,556** | 0,520 |
-| *Trần: B1-EN-lr\\*, có box người vẽ cho cả 54 món* | *0,593* | *0,507* |
+| **OV-S1P-EN-lr** — giám sát yếu (pseudo-box từ nhãn "ảnh có món X", lọc bằng SigLIP) | **0,556** | 0,520 |
+| OV-S1P-gốc-EN-lr — giám sát yếu, pseudo-box không lọc | 0,495 | 0,528 |
+| *Trần: B1-EN-lr\\*, có box người vẽ cho cả 54 món* | *0,618* | *0,530* |
 
-Trong nhóm giám sát yếu, OV-S1P-EN-lr đạt khoảng 94% trần; chênh với trần +0,033 (CI 95% −0,005…+0,069), chưa phân biệt được.
-Tác dụng của SigLIP đo trên bản learning rate cũ: OV-S1-EN 0,090 → 0,414; OV-S1P-EN 0,377 → **0,564**
-(chưa đo trên bản learning rate đúng).
+Trong nhóm giám sát yếu, OV-S1P-EN-lr đạt khoảng 90% trần (chênh −0,062, CI 95% −0,097…−0,023). Bỏ bước lọc
+pseudo-box bằng SigLIP thì còn 0,495. SigLIP chấm lại tên (cột phải): OV-S1-EN-lr 0,071 → 0,348;
+OV-S1P-gốc-EN-lr 0,495 → 0,583; OV-S1P-EN-lr 0,556 → **0,608** (≈ 98% trần, chưa phân biệt được với trần).
+SigLIP thêm khoảng 1,3 giây/ảnh (GPU L4).
 """
 
 
@@ -258,33 +260,38 @@ Các run cũ train với learning rate thực tế chỉ bằng 1/8 dự định
 
 | Mô hình | Huấn luyện | mAP | AP50 | Tìm món trong câu L2 (R@1) |
 | :--- | :--- | :---: | :---: | :---: |
-| **B1-EN-lr** | chỉ OD (tên lớp + negative) | **0.520** | **0.638** | 0.639 |
+| **B1-EN-lr** | chỉ OD (tên lớp + negative), đủ 16k vòng, best vòng 14k | **0.543** | **0.663** | 0.633 |
 | **B3b-EN-lr** | B1-EN rồi OD + caption hình thái | 0.438 | 0.540 | **0.896** |
 | B5b-EN-lr | như B3b + giám sát LLM (LLMDet) | 0.422 | 0.521 | 0.897 |
 | *B1-EN (learning rate cũ)* | chỉ OD | *0.384* | *0.475* | *0.612* |
 | *B3b-EN (learning rate cũ)* | B1-EN rồi OD + caption | *0.387* | *0.484* | *0.830* |
 | *B0-EN* | checkpoint gốc, không fine-tune | *0.084* | *0.117* | – |
 
-- **Learning rate đúng** là thay đổi lớn nhất: B1 từ 0.384 lên 0.520 (CI 95% của hiệu +0.113…+0.162).
+- **Learning rate đúng** là thay đổi lớn nhất: B1 từ 0.384 lên 0.543 (CI 95% của hiệu +0.135…+0.186).
 - **Caption hình thái** không đổi mAP khi prompt là tên món (B3b-EN − B1-EN = +0.003), nhưng tăng mạnh khả năng tìm món
-  theo câu mô tả (L2 0.612 → 0.830). Train đúng learning rate mà không có caption (B1-EN-lr) vẫn chỉ đạt 0.639.
+  theo câu mô tả (L2 0.612 → 0.830). Train đúng learning rate mà không có caption (B1-EN-lr) vẫn chỉ đạt 0.633; B3b-EN-lr hơn +0.264 (CI +0.237…+0.290).
+  Vì app khoanh món theo caption của Gemini, **B3b-EN-lr là mặc định** (chọn theo R@1 L2 trên val: 0.896 so với 0.649).
 - **Giám sát LLM** không giúp: B5b-EN-lr thấp hơn B3b-EN-lr 0.016 mAP (CI −0.027…−0.006), tìm món theo câu ngang nhau.
 - B1-EN-lr > B3b-EN-lr không phải so sánh phương pháp: B3b khởi tạo từ B1-EN cũ, còn B1-EN-lr train từ đầu với
   learning rate đúng.
-- **Từ hương vị** ("thơm ngon", "đậm đà"...) chèn vào câu không đổi kết quả (±0.01): model chỉ dựa vào cái nhìn thấy.
+- **Từ hương vị** ("thơm ngon", "đậm đà"...) chèn vào câu không đổi kết quả với model đã học caption (B3b-EN-lr −0.005,
+  CI chứa 0); model chỉ học tên tăng nhẹ (+0.03).
 - **Open-vocabulary** (46 món học / 8 món không có box nào lúc train, prompt đủ 54 tên tiếng Anh):
 
   | Mô hình | AP món mới | AP 46 món cũ |
   | :--- | :---: | :---: |
   | OV-S1-EN-lr (chỉ học 46 món) | 0.071 | 0.527 |
   | **OV-S1P-EN-lr** (+ pseudo-box từ nhãn mức ảnh, OV giám sát yếu) | **0.556** | 0.520 |
-  | *B1-EN-lr\\* (có box người vẽ cả 54 món, trần)* | *0.593* | *0.507* |
+  | OV-S1P-gốc-EN-lr (pseudo-box không lọc) | 0.495 | 0.528 |
+  | OV-S1P-EN-lr + SigLIP gọi lại tên | 0.608 | 0.552 |
+  | *B1-EN-lr\\* (có box người vẽ cả 54 món, trần)* | *0.618* | *0.530* |
   | OV-S1-EN (learning rate cũ) | 0.090 | 0.372 |
   | OV-S1-EN + SigLIP gọi lại tên | 0.414 | 0.482 |
   | OV-S1P-EN (learning rate cũ) | 0.377 | 0.376 |
   | **OV-S1P-EN + SigLIP** | **0.564** | **0.476** |
 
-  Pseudo-box: +0.496 AP món mới so với OV-S1-EN-lr (CI 95% +0.43…+0.57), AP món cũ không đổi, đạt khoảng 94% trần.
+  Pseudo-box: +0.484 AP món mới so với OV-S1-EN-lr (CI 95% +0.42…+0.57), AP món cũ không đổi, đạt khoảng 90% trần
+  (chênh −0.062, CI −0.097…−0.023); thêm SigLIP: 0.608, chưa phân biệt được với trần.
   Learning rate đúng một mình không giúp món mới (0.090 → 0.071). Lỗi chính của OV-S1-EN là **gọi sai tên** (box đúng
   chỗ nhưng tên top-1 đúng chỉ 5%); SigLIP gọi lại tên sửa được phần lớn lỗi này.
 
@@ -393,5 +400,6 @@ with gr.Blocks(title='ViFood-54 · Grounding & Dinh dưỡng', theme=gr.themes.S
 if __name__ == '__main__':
     core.load_model(DEFAULT_MODEL)  # nạp sẵn model mặc định
     demo.launch(server_name='0.0.0.0', server_port=int(os.environ.get('PORT', 7862)),
+                share=os.environ.get('GRADIO_SHARE') == '1',  # Colab: GRADIO_SHARE=1 -> link *.gradio.live
                 allowed_paths=[os.path.join(core.ROOT, 'grounding_data/vifood54/images'),
                                os.path.join(core.ROOT, 'vifood_2999_extracted')])
