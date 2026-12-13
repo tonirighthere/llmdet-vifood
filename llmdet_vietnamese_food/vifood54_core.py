@@ -112,6 +112,12 @@ _SURFACE_RE = re.compile(
     r'(?<!\w)(' + '|'.join(re.escape(s) for s in sorted(_SURFACE, key=len, reverse=True)) + r')(?!\w)',
     re.IGNORECASE)
 
+# tên Anh (PROMPT_EN, 54 tên khác nhau, không tên nào nằm trong tên khác) -> tên lớp: dùng khi câu viết bằng tiếng Anh
+_EN2CLS = {v.lower(): k for k, v in PROMPT_EN.items()}
+_EN_RE = re.compile(
+    r'(?<!\w)(' + '|'.join(re.escape(s) for s in sorted(_EN2CLS, key=len, reverse=True)) + r')(?!\w)', re.IGNORECASE)
+_VI_CHARS = re.compile('[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]', re.IGNORECASE)
+
 
 # ───────────────────────────── model ─────────────────────────────
 
@@ -258,9 +264,34 @@ def parse_sentence(sentence):
     return out
 
 
+def parse_sentence_en(sentence):
+    """Câu tiếng Anh -> các cụm tên Anh của 54 lớp (PROMPT_EN), không phân biệt hoa thường."""
+    return [{'surface': m.group(0), 'name': _EN2CLS[m.group(0).lower()], 'span': [m.start(), m.end()]}
+            for m in _EN_RE.finditer(sentence)]
+
+
+def is_english(sentence):
+    """Câu tiếng Anh dùng được cho mô hình *-EN: không có chữ tiếng Việt và có ít nhất một tên Anh của lớp."""
+    return bool(sentence) and not _VI_CHARS.search(sentence) and bool(parse_sentence_en(sentence))
+
+
 def ground(img_rgb, model_name, sentence, thr=0.3):
     """Tìm món theo câu. Mỗi cụm tên món là một entity; luôn trả box điểm cao nhất của entity
     (nếu ≥ 0.1) và thêm các box khác ≥ thr. -> (entities, items)."""
+    if is_en(model_name) and is_english(sentence):
+        # Câu tiếng Anh (caption_en của Gemini hoặc câu người dùng gõ): đưa nguyên câu vào BERT như lúc đánh giá
+        # grounding (eval_grounding.py, R@1 L2 0,896 của B3b-EN-lr); mỗi lớp một entity, span = mọi lần tên Anh xuất hiện.
+        hits = parse_sentence_en(sentence)
+        ents, spans = [], []
+        for h in hits:
+            k = next((j for j, e in enumerate(ents) if e['name'] == h['name']), None)
+            if k is None:
+                ents.append(h)
+                spans.append([h['span']])
+            else:
+                spans[k].append(h['span'])
+        text = sentence
+        return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr)
     ents = parse_sentence(sentence)
     if not ents:
         return [], []
@@ -276,6 +307,10 @@ def ground(img_rgb, model_name, sentence, thr=0.3):
     else:
         text = sentence if sentence.rstrip().endswith('.') else sentence.rstrip() + '.'
         spans = [[e['span']] for e in ents]
+    return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr)
+
+
+def _ground_run(img_rgb, model_name, text, spans, ents, thr):
     boxes, scores, labels = _run(model_name, img_rgb, text, spans)
     items = []
     for j, e in enumerate(ents):
@@ -285,7 +320,7 @@ def ground(img_rgb, model_name, sentence, thr=0.3):
             if (rank == 0 and scores[k] >= 0.1) or scores[k] >= thr:
                 items.append({'name': e['name'], 'surface': e['surface'], 'entity': j,
                               'box': [float(v) for v in boxes[k]], 'score': float(scores[k]), 'top1': rank == 0})
-    return ents, _nms(items)
+    return _nms(items)
 
 
 # ───────────────────────────── dinh dưỡng ─────────────────────────────

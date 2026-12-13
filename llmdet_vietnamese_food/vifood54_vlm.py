@@ -52,14 +52,18 @@ def _menu():
     lines = []
     for c in core.TAXONOMY:
         alias = f" (còn gọi: {', '.join(c['aliases'])})" if c['aliases'] else ''
-        lines.append(f"- {c['name']}{alias}: {c['visual']['definition']}")
+        lines.append(f"- {c['name']} [EN: {core.PROMPT_EN[c['name']]}]{alias}: {c['visual']['definition']}")
     return '\n'.join(lines)
 
 
 REGIONS = ['góc trên bên trái', 'phía trên', 'góc trên bên phải', 'bên trái', 'chính giữa', 'bên phải',
            'góc dưới bên trái', 'phía dưới', 'góc dưới bên phải']
+# cùng thứ tự với REGIONS; đúng các cụm vị trí của caption tiếng Anh lúc train (scripts/vifood54/captions/builder_en.py)
+REGIONS_EN = ['in the top left corner', 'at the top', 'in the top right corner', 'on the left', 'in the center',
+              'on the right', 'in the bottom left corner', 'at the bottom', 'in the bottom right corner']
+SCATTERED, SCATTERED_EN = 'rải rác trên bàn', 'across the table'
 
-PROMPT = f"""Bạn nhận diện món ăn Việt Nam trong ảnh. Danh mục gồm 54 lớp (tên lớp: cách nhận biết bằng mắt):
+PROMPT = f"""Bạn nhận diện món ăn Việt Nam trong ảnh. Danh mục gồm 54 lớp (tên lớp [EN: tên tiếng Anh]: cách nhận biết bằng mắt):
 {_menu()}
 
 Nhìn kỹ ảnh rồi:
@@ -77,9 +81,19 @@ Nhìn kỹ ảnh rồi:
    - Không nhắc tên lớp nào khác ngoài các món có trong ảnh. Không dùng từ "của".
    - Không dùng từ hương vị, mùi, cảm giác hay cảm xúc (thơm, ngon, đậm đà, cay, giòn, mềm, hấp dẫn...).
    - Tối đa 120 từ.
+3. Viết "caption_en": bản tiếng Anh của caption (cùng các món, cùng thứ tự), theo mẫu:
+   "In the center is a bowl of pho noodle soup, clear broth, white rice noodles and rare beef slices." /
+   "Two baskets of fresh herbs and greens are on the left and on the right, many kinds of leaves." /
+   "A small bowl of dipping sauce is in the bottom left corner, red chili slices floating on top."
+   Quy tắc caption_en:
+   - Gọi mỗi món bằng ĐÚNG tên tiếng Anh trong [EN: ...] của danh mục, viết thường, không đổi chữ nào,
+     kèm số lượng và lượng từ (a bowl of, two plates of, a serving of, three pieces of...).
+   - Vị trí chọn trong: {', '.join(REGIONS_EN)}, {SCATTERED_EN}.
+   - Cùng quy tắc nội dung như caption tiếng Việt: chỉ thứ nhìn thấy, không hương vị, không nhắc món không có
+     trong ảnh. Tối đa 120 từ.
 Trả về JSON thuần:
 {{"dishes": [{{"name": "...", "count": 1, "position": "..."}}], "other": [{{"name_vi": "...", "name_en": "..."}}],
-  "caption": "...", "description": "một câu mô tả bữa ăn"}}"""
+  "caption": "...", "caption_en": "...", "description": "một câu mô tả bữa ăn"}}"""
 
 def _hash(pil):
     buf = io.BytesIO()
@@ -109,7 +123,7 @@ def describe(img_rgb):
         return dict(_CACHE[key], cached=True)
     api_key = load_api_key()
     if not api_key:
-        return dict(dishes=[], other=[], caption='', description='', model=None, ms=0, cached=False,
+        return dict(dishes=[], other=[], caption='', caption_en='', description='', model=None, ms=0, cached=False,
                     error='Chưa có API key Gemini (đặt GEMINI_API_KEY hoặc file .gemini_key).')
     from google import genai
     from google.genai import types
@@ -156,11 +170,12 @@ def describe(img_rgb):
                 dishes[cls] = {'name': cls, 'count': cnt, 'raw': raw,
                                'position': d.get('position', '') if isinstance(d, dict) else ''}
         out = dict(dishes=list(dishes.values()), other=other, other_open=other_open, caption=str(data.get('caption') or '').strip(),
+                   caption_en=str(data.get('caption_en') or '').strip(),
                    description=data.get('description', ''),
                    model=m, ms=(time.time() - t0) * 1000, cached=False, error=None)
         _CACHE[key] = out
         return out
-    return dict(dishes=[], other=[], caption='', description='', model=None, ms=(time.time() - t0) * 1000,
+    return dict(dishes=[], other=[], caption='', caption_en='', description='', model=None, ms=(time.time() - t0) * 1000,
                 cached=False, error=f'Gọi Gemini thất bại ({last}; 503 = Google quá tải, 429 = hết quota).')
 
 
@@ -202,6 +217,32 @@ def prepare_caption(caption, dishes=()):
     while lint.n_tokens(text) > MAX_TOKENS and text.count('.') > 1:
         text = text[:text.rstrip('.').rfind('.') + 1]
     warnings = [w for w in lint.check(text, _spans(text)) if not w.startswith('span lệch')]
+    return text.strip(), warnings
+
+
+_COUNT_EN = {2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten'}
+
+
+def prepare_caption_en(caption, dishes=()):
+    """caption_en của Gemini -> caption đưa nguyên vào mô hình *-EN: thêm câu cho món Gemini liệt kê mà caption không
+    nhắc (theo văn phong caption tiếng Anh lúc train), bỏ bớt câu cuối nếu quá MAX_TOKENS. -> (caption, cảnh báo)."""
+    sents = [x.strip() for x in re.split(r'(?<=[.!?])\s+', ' '.join((caption or '').split())) if x.strip()]
+    text = ' '.join(x if x[-1] in '.!?' else x + '.' for x in sents)
+    named = {e['name'] for e in core.parse_sentence_en(text)}
+    warnings = []
+    for d in dishes:
+        if d['name'] in named:
+            continue
+        n, en = int(d.get('count') or 1), core.PROMPT_EN[d['name']]
+        pos = d.get('position') or ''
+        where = REGIONS_EN[REGIONS.index(pos)] if pos in REGIONS else (SCATTERED_EN if pos == SCATTERED else '')
+        qty = 'A serving of' if n == 1 else f"{_COUNT_EN.get(n, str(n)).capitalize()} servings of"
+        verb = 'is' if n == 1 else 'are'
+        text += f" {qty} {en} {verb} {where}." if where else f" There {verb} {qty.lower()} {en}."
+        warnings.append(f'caption tiếng Anh thiếu {d["name"]}: đã thêm câu')
+    lint = _linter()
+    while lint.n_tokens(text) > MAX_TOKENS and text.count('.') > 1:
+        text = text[:text.rstrip('.').rfind('.') + 1]
     return text.strip(), warnings
 
 
