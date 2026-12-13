@@ -175,7 +175,7 @@ def _caption_for(vlm, model_name):
     return vlm.get('caption') or ''
 
 
-def _ground_caption(image, caption, dishes, thr, model_name):
+def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False):
     """Caption -> box. Mô hình *-EN nhận nguyên caption tiếng Anh (như lúc đánh giá grounding); caption tiếng Việt
     đưa vào mô hình *-EN chỉ còn tên món (đổi sang tên Anh), mất vị trí và hình thái."""
     if core.is_en(model_name) and core.is_english(caption):
@@ -189,6 +189,9 @@ def _ground_caption(image, caption, dishes, thr, model_name):
     if not found:
         return caption, warnings, []
     _, items = core.ground(image, model_name, caption, thr)
+    listed = {d['name'] for d in dishes}
+    if only_listed and listed:  # tên lớp dùng để tả thành phần ("topped with shrimp") không thành một món riêng
+        items = [i for i in items if i['name'] in listed]
     return caption, warnings, vlm_mod.keep_counts(items, dishes)
 
 
@@ -223,7 +226,8 @@ def run_detect(image, thr, model_name):
         items = core.detect(image, model_name, thr)
         return _render(image, items, vlm, '', [], [f'{gem} (lỗi)', f'detector {(time.time() - t1) * 1000:.0f} ms',
                                                    'prompt 54 lớp'])
-    caption, warnings, items = _ground_caption(image, _caption_for(vlm, model_name), vlm['dishes'], thr, model_name)
+    caption, warnings, items = _ground_caption(image, _caption_for(vlm, model_name), vlm['dishes'], thr, model_name,
+                                               only_listed=True)
     items = _add_open(image, items, vlm, thr, model_name)
     return _render(image, items, vlm, caption, warnings, [gem, f'detector {(time.time() - t1) * 1000:.0f} ms'])
 

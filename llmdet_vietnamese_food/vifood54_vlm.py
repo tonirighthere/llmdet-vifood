@@ -91,6 +91,9 @@ Nhìn kỹ ảnh rồi:
    - Vị trí chọn trong: {', '.join(REGIONS_EN)}, {SCATTERED_EN}.
    - Cùng quy tắc nội dung như caption tiếng Việt: chỉ thứ nhìn thấy, không hương vị, không nhắc món không có
      trong ảnh. Tối đa 120 từ.
+   - Tên tiếng Anh của một lớp chỉ được dùng để gọi đúng món đó. Khi tả thành phần, không dùng tên tiếng Anh của lớp
+     khác: tôm trên bánh khọt viết "small pink prawns" (không viết "shrimp"), thịt trong tô bún viết "beef slices"
+     (không viết "sliced beef").
 Trả về JSON thuần:
 {{"dishes": [{{"name": "...", "count": 1, "position": "..."}}], "other": [{{"name_vi": "...", "name_en": "..."}}],
   "caption": "...", "caption_en": "...", "description": "một câu mô tả bữa ăn"}}"""
