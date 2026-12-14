@@ -155,3 +155,16 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
    nên D1 và D2 dùng **cùng một mô hình, cùng độ chính xác** (trên L4 đặt `MODEL=Qwen/Qwen3-VL-8B-Instruct`, không dùng bản FP8).
 3. Cổng pilot giữ nguyên. Nếu 8B trượt cả biến thể A lẫn B → chờ runtime ≥ 80 GB cho 32B; không dùng bản lượng tử hóa
    cộng đồng chưa kiểm chứng.
+
+### 9.3. Kết quả pilot 15/12/2026 — chọn biến thể B (Qwen3-VL-8B-Instruct BF16, A100 40 GB)
+
+| Biến thể | JSON hỏng | ≥ 75 từ | Từ TB | `dishes` dùng được | Đúng tên GT | Đúng tên novel (27) | Sai tên (tự động) |
+|---|---|---|---|---|---|---|---|
+| A | 0% | 72% | 84 | 100% | 18% | 15% | 17% |
+| B | 0% | 67% | 82 | 99% | 96% | 96% | 11% |
+
+1. **A loại**: 8B không biết tên món Việt (số lần gọi sai tên còn nhiều hơn gọi đúng). Caption A tả chung chung, nên D2 không dạy được tên món novel.
+2. **B: soát tay 11 ca "sai tên"** (Trường, 15/12): 10/11 là món **có thật trong ảnh** nhưng GT gán thiếu. 1/11 nhầm thật: `vifood_2999_extracted/pho_multi_dish_00198.jpg`, cốc trà đá vàng bị tả thành "dipping sauce". → Tỉ lệ sai thật **1%** ≤ 5% → **B qua cổng**.
+3. **Ghi chú báo cáo**: B dùng tên món mức ảnh (không có box hay vị trí), nên L1 vẫn được sửa. Với D2, đây là **giám sát yếu mức ảnh** (nhãn từ thư mục thu ảnh), không gọi là zero-shot.
+4. Caption 8B ngắn hơn mục tiêu (TB 82 từ, ~1/3 dưới 75 từ sau 3 lần sinh). Vẫn giữ bản tốt nhất, không bỏ ảnh; ghi vào phần hạn chế.
+5. Tiếp theo: `VARIANT=B ... caption_qwen.sh full` (3.138 ảnh); D2 sau này dùng cùng mô hình và cùng biến thể B.
