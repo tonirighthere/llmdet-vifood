@@ -146,3 +146,12 @@ Lý do: Colab cấp được A100 → làm đủ thiết kế gốc, sửa cả 
 | L3 | caption vùng D1 = tên món | caption vùng = `dishes[].phrase` + thuộc tính khớp box GT (teacher, IoU ≥ 0,5); không khớp thì dùng mô tả từng box trong `captions_v2/.../describe.jsonl` (R1), cuối cùng mới là tên món |
 
 A100 40 GB (không đủ 32B BF16): dùng Qwen3-VL-8B BF16 (`ALLOW_8B=1`) cho **cả** D1 và D2, ghi rõ.
+
+### 9.2. Bổ sung 15/12/2026 — GPU được cấp là A100-SXM4-40GB (chưa chạy caption nào)
+
+Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
+1. Nếu chọn được runtime ≥ 80 GB (G4 / A100 80 GB): Qwen3-VL-32B BF16 như mục 9.1.
+2. Nếu không: **Qwen3-VL-8B-Instruct BF16** (`ALLOW_8B=1`) — chạy được trên A100 40 GB và trên L4 (cho D2 sau này),
+   nên D1 và D2 dùng **cùng một mô hình, cùng độ chính xác** (trên L4 đặt `MODEL=Qwen/Qwen3-VL-8B-Instruct`, không dùng bản FP8).
+3. Cổng pilot giữ nguyên. Nếu 8B trượt cả biến thể A lẫn B → chờ runtime ≥ 80 GB cho 32B; không dùng bản lượng tử hóa
+   cộng đồng chưa kiểm chứng.
