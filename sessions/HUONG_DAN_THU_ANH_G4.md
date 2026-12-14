@@ -4,6 +4,44 @@ Mục đích: tạo **D2** = ảnh 8 món novel **không có box**, mỗi thư m
 nhánh LCS + pseudo-box giống LLMDet (`sessions/PLAN_LLM_GROUNDINGCAP.md`, mục 2 và 9).
 Ảnh chỉ dùng cho nghiên cứu trong đồ án: **ghi nguồn từng ảnh, không phát hành lại bộ ảnh**.
 
+## 0. Quy trình BÁN TỰ ĐỘNG (15/12) — dùng quy trình này
+
+Máy làm phần nặng: thu URL từ nguồn mở, tải ảnh, lọc trùng, và để VLM gợi ý giữ hay loại. Người chỉ làm hai việc: (a) dán thêm URL cho món còn thiếu, (b) duyệt ảnh trên trang lưới. Các mục 1–6 bên dưới vẫn đúng cho phần việc của người (tiêu chí nhận/loại, pháp lý, gán box).
+Quyết định và lý do: `sessions/PLAN_LLM_GROUNDINGCAP.md`, mục 9.4.
+
+| Bước | Ai | Lệnh (ô code Colab, runtime L4, **không** chạy setup_colab.sh) | Thời gian |
+|---|---|---|---|
+| 0. Mount Drive + vào repo | Trường | dùng lại ô 1 của notebook caption (mount, `git pull`, `%cd` repo) | 2 phút |
+| 1. Thu URL nguồn mở | máy | `!bash scripts/vifood54/colab/crawl_d2.sh collect` | 10–40 phút (Openverse ẩn danh chậm) |
+| 2. Tải ảnh | máy | `!bash scripts/vifood54/colab/crawl_d2.sh fetch` | 10–20 phút |
+| 3. Lọc tự động | máy | `!bash scripts/vifood54/colab/crawl_d2.sh clean` | 5–10 phút |
+| 4. VLM sàng lọc + trang duyệt | máy (GPU) | `!bash scripts/vifood54/colab/crawl_d2.sh screen` | cài vLLM ~5 phút + ~1 s/ảnh |
+| 5. Xem số lượng | ai cũng được | `!bash scripts/vifood54/colab/crawl_d2.sh status` | — |
+| 6. Dán thêm URL cho món thiếu | Trường + thành viên | tạo `MyDrive/vifood/crawl_raw/<lớp>/urls.txt` (mỗi dòng: `URL_ảnh URL_trang`), rồi chạy lại bước 2 → 3 → 4 | tùy món |
+| 7. Duyệt | Trường + thành viên | tải `MyDrive/vifood/crawl_d2/review/review_<lớp>.html` về máy, mở bằng Chrome/Edge (xem bên dưới) | ~1 giờ/2 người |
+| 8. Chốt D2 | Trường | đưa các file `review_<lớp>__<tên>.json` vào `MyDrive/vifood/crawl_d2/review/decisions/`, rồi `!bash scripts/vifood54/colab/crawl_d2.sh apply` | 1 phút |
+| 9. Caption D2 | máy (GPU) | `!ALLOW_8B=1 MODEL=Qwen/Qwen3-VL-8B-Instruct bash scripts/vifood54/colab/caption_qwen.sh d2` | ~0,5–1 s/ảnh |
+
+**Cách duyệt (bước 7):**
+
+- Mỗi món có một trang. Ảnh xếp theo gợi ý của VLM: `keep` trước, rồi `check`, `reject` sau cùng. Ảnh `reject` mặc định ở trạng thái loại (mờ, viền đỏ).
+- Bấm vào ảnh để đổi Giữ ↔ Loại. Nút 🔍 để phóng to. Đầu trang có định nghĩa món và danh sách món dễ nhầm.
+- Ưu tiên lướt nhanh nhóm `keep`. Xem kỹ nhóm `check`. Lướt nhóm `reject` để cứu ảnh đúng bị VLM loại nhầm.
+- Nhập tên người duyệt, bấm **Xuất quyết định**, rồi đưa file .json lên Drive. Trạng thái tự lưu trên trình duyệt; xuất lại lần nữa thì file mới nhất thắng.
+- Hai người có thể duyệt cùng một món. Ảnh bị bất kỳ ai loại sẽ bị loại.
+- Nếu có ảnh mới (sau khi chạy lại bước 2–4): mở lại trang mới sinh, các quyết định cũ vẫn còn. Duyệt phần mới rồi xuất lại.
+
+**Mục tiêu số lượng:** **≥ 200 ảnh giữ mỗi món** sau duyệt. Cổng chính thức vẫn là ≥ 120, nhưng bước pseudo-box (p4h) có thể bỏ bớt ảnh có ít box (mục 9.4, điểm 6).
+
+**Token Openverse (không bắt buộc, giúp bước 1 nhanh hơn):** đăng ký miễn phí bằng email, xác minh email, rồi lưu `OPENVERSE_CLIENT_ID` / `OPENVERSE_CLIENT_SECRET` vào Colab Secrets. Trước bước 1, chạy:
+`import os; from google.colab import userdata; os.environ.update({k: userdata.get(k) for k in ('OPENVERSE_CLIENT_ID','OPENVERSE_CLIENT_SECRET')})`
+
+**Không làm:**
+
+- Không cào Google/Bing bằng script.
+- Không dùng SigLIP đã fine-tune hoặc ảnh novel của ViFood-54 để chọn ảnh (lộ nhãn novel).
+- Không commit `crawl_raw/` hay `crawl_d2/`.
+
 ## 1. Mục tiêu số lượng
 
 | Lớp (thư mục) | Món | Nhận biết bằng mắt (taxonomy) | Từ khóa tìm (Việt / Anh) |

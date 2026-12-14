@@ -3,7 +3,7 @@
 # không chạy chung runtime với setup_colab.sh (mmcv) — muốn train thì ngắt và mở runtime mới.
 #   bash scripts/vifood54/colab/caption_qwen.sh pilot        # 100 ảnh x biến thể A, B + báo cáo
 #   VARIANT=A bash scripts/vifood54/colab/caption_qwen.sh full   # cả 3.138 ảnh train
-#   bash scripts/vifood54/colab/caption_qwen.sh report | stop
+#   bash scripts/vifood54/colab/caption_qwen.sh report | serve | d2 | stop   (d2: VARIANT=B mặc định)
 # Biến: VDRIVE (mặc định /content/drive/MyDrive/vifood), MODEL (tự chọn theo VRAM), WORKERS (32)
 set -euo pipefail
 MODE=${1:-pilot}
@@ -87,6 +87,15 @@ case $MODE in
   report)
     pick_out
     python3 $P report --inputs "$OUT"/pilot_*.jsonl --md "$OUT/PILOT_REPORT.md" ;;
+  serve) ensure_vllm; ensure_server ;;  # chỉ dựng server (crawl_d2.sh screen dùng)
+  d2)  # caption ảnh D2 đã duyệt (crawl_d2/d2_final.jsonl), CÙNG mô hình + biến thể với D1 (mục 9.2, 9.3)
+    : "${VARIANT:=B}"
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null  # tạo symlink crawl_d2 -> Drive
+    [ -f grounding_data/vifood54/crawl_d2/d2_final.jsonl ] || { echo "!! chưa có d2_final.jsonl (crawl_d2.sh apply)"; exit 1; }
+    ensure_vllm; ensure_server; pick_out
+    python3 $P run --ann grounding_data/vifood54/crawl_d2/d2_final.jsonl --variant "$VARIANT" \
+      --out "$OUT/d2_$VARIANT.jsonl" --workers "${WORKERS:-32}"
+    python3 $P report --inputs "$OUT/d2_$VARIANT.jsonl" --md "$OUT/D2_REPORT_$VARIANT.md" ;;
   stop) stop_vllm 8000 ;;
-  *) echo "MODE: pilot | full | report | stop"; exit 1 ;;
+  *) echo "MODE: pilot | full | report | serve | d2 | stop"; exit 1 ;;
 esac

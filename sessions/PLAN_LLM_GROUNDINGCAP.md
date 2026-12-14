@@ -168,3 +168,38 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 3. **Ghi chú báo cáo**: B dùng tên món mức ảnh (không có box hay vị trí), nên L1 vẫn được sửa. Với D2, đây là **giám sát yếu mức ảnh** (nhãn từ thư mục thu ảnh), không gọi là zero-shot.
 4. Caption 8B ngắn hơn mục tiêu (TB 82 từ, ~1/3 dưới 75 từ sau 3 lần sinh). Vẫn giữ bản tốt nhất, không bỏ ảnh; ghi vào phần hạn chế.
 5. Tiếp theo: `VARIANT=B ... caption_qwen.sh full` (3.138 ảnh); D2 sau này dùng cùng mô hình và cùng biến thể B.
+
+### 9.4. Quyết định 15/12/2026 — duyệt R1–R6 và thu ảnh D2 bán tự động (ghi TRƯỚC khi có ảnh D2 nào)
+
+**R1–R6 được duyệt (Trường, 15/12):**
+
+- **R1.** Region caption của D1 lấy theo thứ tự: cụm khớp box GT → mô tả từng box trong `captions_v2/full_Qwen3_VL_32B/describe.jsonl` → tên lớp.
+- **R2.** Region caption của D2 = tên món + cụm.
+- **R3.** Grounding text giữ mọi cụm.
+- **R4.** E2a chạy 2 seed.
+- **R5.** Pseudo-box sinh một lần rồi khóa MD5.
+- **R6.** Báo thêm kết quả có SigLIP.
+
+**Thu ảnh D2 bán tự động** (thay quy trình thủ công ở HUONG_DAN_THU_ANH_G4.md; cổng Q8 giữ nguyên):
+
+1. **Nguồn tự động: chỉ nguồn mở có giấy phép** — Openverse và Wikimedia Commons (`auto_collect.py`).
+   - Không cào Google/Bing: Custom Search JSON API đã đóng với khách mới, Bing Search API đã ngừng 8/2025, và cào trang thì vi phạm điều khoản.
+   - Người thu ảnh dán thêm URL (Google, foody, blog…) vào `urls.txt`, không cần lọc kỹ.
+   - Giấy phép và tác giả được ghi vào `sources.csv`. Ảnh không phát hành lại (gitignore).
+2. **Lọc tự động** (`clean_crawl.py`, không đổi): ảnh hỏng, nhỏ, xám; trùng gần với bất kỳ ảnh ViFood-54 nào; trùng nội bộ.
+3. **VLM chỉ GỢI Ý, không quyết định** (`vlm_screen.py`, Qwen3-VL-8B BF16).
+   - Câu hỏi trắc nghiệm **không nói món đích**. Lựa chọn gồm: món đích + món dễ nhầm (thứ tự xáo cố định theo tên file) + "món khác" + "không phải đồ ăn". Mỗi món kèm định nghĩa bằng chữ (`dish_specs.py`).
+   - Gợi ý **reject**: không phải ảnh chụp thật, chữ/logo che món, VLM không chọn món đích, hoặc chất lượng kém.
+   - Gợi ý **check**: có chữ nhỏ, chất lượng trung bình, hoặc món đích không phải chủ thể chính.
+   - Còn lại là **keep**.
+4. **Cấm** dùng ảnh novel của ViFood-54 hoặc mô hình đã học nhãn novel (SigLIP v3 fine-tune) để chọn ảnh D2. Làm vậy sẽ lộ nhãn novel và phá giao thức OV.
+5. **Người duyệt quyết định cuối** (`make_review.py` → trang HTML; `apply_review.py`).
+   - Cùng một người: lần xuất mới nhất thắng.
+   - Nhiều người: ảnh bị bất kỳ ai loại thì loại.
+   - Báo cáo độ khớp VLM–người theo lớp.
+6. **Lọc "≥ 3 box" ở p4h** (theo bài báo) có thể làm giảm số ảnh D2 vì ảnh món ăn web thường chỉ có 1–2 món.
+   - Ghi trước: đếm cổng Q8 **sau** lọc box.
+   - Lớp nào xuống dưới 120 ảnh thì **nới thành ≥ 2 box cho riêng lớp đó** và ghi vào báo cáo.
+   - Nếu vẫn thiếu thì thu thêm ảnh.
+   - Vì vậy mục tiêu thu là **≥ 200 ảnh giữ/lớp** sau duyệt tay.
+7. D2 caption bằng cùng mô hình và biến thể B (mục 9.3): `caption_qwen.sh d2`, đọc `crawl_d2/d2_final.jsonl` (trường `labels` = nhãn mức ảnh từ thư mục thu ảnh = giám sát yếu mức ảnh).

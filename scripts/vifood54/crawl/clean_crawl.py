@@ -13,7 +13,7 @@ sources.csv bị bỏ (phải ghi được nguồn).
 
 Đầu ra (OUT):
     images/<lớp>/<tên gốc>       ảnh giữ lại (chép, không sửa)
-    manifest.jsonl               {filename, class_dir, dish_vi, dish_en, label_id, width, height, src_url, site}
+    manifest.jsonl               {filename, class_dir, dish_vi, dish_en, label_id, width, height, src_url, site, note}
     filter_report.json           số ảnh bị bỏ theo lý do, theo lớp; danh sách trùng ViFood-54
     GATE_G41.md                  bảng cổng G4.1 (≥ 120 ảnh sạch mỗi lớp) — ĐẠT / CHƯA ĐẠT
     box_annot_sample.txt         100 ảnh (≈ đều theo lớp, seed 0) để gán box tay, chỉ dùng đo P/R pseudo-box
@@ -74,6 +74,8 @@ def main() -> None:
     ap.add_argument('--out', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     ap.add_argument('--workers', type=int, default=os.cpu_count() or 4)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--overwrite', action='store_true',
+                    help='xóa OUT/images cũ rồi lọc lại từ đầu (khi đã thu thêm ảnh; quyết định duyệt tay giữ nguyên)')
     a = ap.parse_args()
     raw, out = os.path.abspath(a.raw), os.path.abspath(a.out)
     lab = label_ids()
@@ -139,8 +141,10 @@ def main() -> None:
         kept_cls.append(cls)
     kept = [(c, p) for (c, p), kc in zip(kept, kept_cls) if kc != '__drop__']
 
+    if os.path.isdir(os.path.join(out, 'images')) and a.overwrite:
+        shutil.rmtree(os.path.join(out, 'images'))
     if os.path.isdir(os.path.join(out, 'images')):
-        raise SystemExit(f'!! {out}/images đã có: đổi --out hoặc chuyển thư mục cũ đi (không ghi đè)')
+        raise SystemExit(f'!! {out}/images đã có: thêm --overwrite, đổi --out hoặc chuyển thư mục cũ đi')
     os.makedirs(out, exist_ok=True)
     rows = []
     for cls, p in kept:
@@ -152,7 +156,7 @@ def main() -> None:
         vi, en = NOVEL[cls]
         rows.append({'filename': os.path.relpath(dst, ROOT).replace(os.sep, '/'), 'class_dir': cls, 'dish_vi': vi,
                      'dish_en': en, 'label_id': lab[vi], 'width': w, 'height': hh,
-                     'src_url': src[rel]['url'], 'site': src[rel]['site']})
+                     'src_url': src[rel]['url'], 'site': src[rel]['site'], 'note': src[rel].get('note') or ''})
         rep[cls]['giữ'] += 1
     with open(os.path.join(out, 'manifest.jsonl'), 'w', encoding='utf-8') as f:
         f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)
