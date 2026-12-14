@@ -113,3 +113,36 @@ Cần thêm: checkpoint **MM-GDINO Swin-L** (model zoo OpenMMLab), Qwen3-VL-32B 
 | G4.4 | Cụm → pseudo-box + đo P/R | P ≥ 0,6, R ≥ 0,5 |
 | G4.5 | E2a, rồi E2b (và E1b nếu còn GPU) | — |
 | G4.6 | Đánh giá, CI, viết vào báo cáo (mục "Kiểm tra nhánh LLM trong thiết lập giống bài báo") | quy tắc chấp nhận |
+
+---
+
+## 9. Quyết định G4.0 (14/12/2026, chốt trước khi có dữ liệu)
+
+Các quyết định dưới đây thay phần tương ứng ở mục 2–6 khi mâu thuẫn. Ghi trước khi thu ảnh và trước mọi kết quả.
+
+| # | Quyết định | Lý do / hệ quả |
+|---|---|---|
+| Q1 | **D2: nhóm tự thu ảnh web** cho đủ 8 lớp novel (không dùng VinaFood21: license chưa rõ, không phủ đủ 8 lớp) | Hướng dẫn thu: `sessions/HUONG_DAN_THU_ANH_G4.md`; lọc: `scripts/vifood54/crawl/clean_crawl.py` |
+| Q2 | **D1 giữ caption VLM cũ** (`captions_v2/full_Qwen3_VL_32B`, sinh có box) — không sinh lại | Lệch L1 **vẫn còn ở D1**; báo cáo phải ghi rõ. Vì mục đích của E1b là đo caption mới chỉ từ ảnh, **E1b bỏ** |
+| Q3 | **D2 bắt buộc có caption mới chỉ từ ảnh** (ảnh crawl chưa có caption nào): biến thể B (ảnh + "Ảnh này có: <tên món>"), **Qwen3-VL-8B-FP8 trên L4** (`caption_qwen.sh` với `ALLOW_8B=1`) | Nhánh LCS cần cụm danh từ từ caption; ở D2 lệch L1 tự nhiên được sửa (ảnh không có box để đưa vào prompt). Ghi rõ dùng 8B |
+| Q4 | **Mọi bước GPU chạy trên Colab L4** (caption 8B, Gemma kiểm chứng, teacher Swin-L, E2a, E2b) | E2b trên L4 có thể > 20 h → chạy bằng ô code (không dùng terminal), checkpoint mỗi 2.000 vòng lên Drive, `AUTO_RESUME`; tách 2 phiên nếu cần |
+| Q5 | Ma trận thí nghiệm còn **E2a (LCS, không LLM)** và **E2b (LCS + LLM)**; mốc: OV-S1-EN-lr, OV-S1P-EN-lr, OV-S1P-gốc-EN-lr; trần B1-EN-lr* (0,618) | Quy tắc chấp nhận E2b − E2a giữ nguyên (mục 5) |
+| Q6 | Lý do giao thức "bỏ 588 ảnh novel" cập nhật theo số mới: OV-S1P-EN-lr 0,556 so với trần 0,618 (chênh 0,062, CI −0,097 … −0,023) | Còn chỗ cho LLM, nhưng bỏ 588 ảnh vẫn giữ để món novel chỉ đến từ D2 (sạch hơn) |
+| Q7 | Ngưỡng lọc ảnh (không dò): cạnh ngắn ≥ 200 px; dHash Hamming ≤ 6 so với **mọi** ảnh ViFood-54 (train/val/test) và trong nội bộ D2; độ bão hòa TB ≥ 20 (bỏ ảnh đen trắng) | Như quy trình VinaFood21 đã dùng (`vinafood21_captions.py`) |
+| Q8 | Cổng G4.1: ≥ 120 ảnh sạch mỗi lớp novel sau lọc; nếu một lớp < 120 → thu thêm, không hạ cổng | 8 lớp: bánh giò, bánh pía, cao lầu, cơm tấm, nem chua, súp cua, ốc, quẩy |
+| Q9 | 100 ảnh crawl gán box tay (≈ 12–13 ảnh/lớp, chọn ngẫu nhiên seed 0 **sau** khi lọc) chỉ để đo P/R pseudo-box | Không dùng để train, không dùng để chọn ngưỡng |
+
+**Ngân sách điều chỉnh (L4 ≈ 1,7–2 unit/h):** caption 8B cho ~2.000 ảnh ~2 h (~4 unit); Gemma + tách cụm ~3 h (~6);
+teacher Swin-L ~1,5 h (~3); E2a ~5 h (~10); E2b ~16–22 h (~35–45). **Tổng ~60–70 unit.**
+
+### 9.1. Sửa đổi 15/12/2026 (trước khi có bất kỳ caption hay kết quả mới nào)
+
+Lý do: Colab cấp được A100 → làm đủ thiết kế gốc, sửa cả L1–L3 thay vì chỉ L2.
+
+| # | Thay | Bằng |
+|---|---|---|
+| Q2' | Q2 (D1 giữ caption cũ, bỏ E1b) | **D1 sinh lại caption chỉ từ ảnh** bằng Qwen3-VL-32B BF16 (A100 80 GB) theo mục 3 gốc: pilot 100 ảnh × A/B → chọn biến thể theo cổng pilot → chạy đủ 3.138 ảnh. **E1b khôi phục** (chạy nếu còn GPU sau E2a/E2b) |
+| Q3' | Q3 (D2 dùng Qwen3-VL-8B trên L4) | D2 dùng **cùng mô hình và cùng biến thể với D1** (32B nếu còn A100; nếu không, ghi rõ chênh lệch mô hình giữa D1 và D2 trong báo cáo) |
+| L3 | caption vùng D1 = tên món | caption vùng = `dishes[].phrase` + thuộc tính khớp box GT (teacher, IoU ≥ 0,5); không khớp thì dùng mô tả từng box trong `captions_v2/.../describe.jsonl` (R1), cuối cùng mới là tên món |
+
+A100 40 GB (không đủ 32B BF16): dùng Qwen3-VL-8B BF16 (`ALLOW_8B=1`) cho **cả** D1 và D2, ghi rõ.

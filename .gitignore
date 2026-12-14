@@ -74,3 +74,7 @@ scripts/**/__pycache__/
 *.bak*
 *.bak_template
 log_*.txt
+
+# G4: ảnh thu từ web (không phát hành lại)
+crawl_raw/
+grounding_data/vifood54/crawl_d2/

@@ -17,9 +17,30 @@ source scripts/vifood54/captions/vast/serve.sh
 ensure_data() {
   [ -f grounding_data/vifood54/annotations_en/train_od.jsonl ] && [ -d vifood_2999_extracted ] && return 0
   local z=$VDRIVE/data/vifood54_train_for_caption.zip
-  [ -f "$z" ] || { echo "!! thiếu $z (gói 695 MB, ảnh train + train_od.jsonl)"; exit 1; }
-  cp -n "$z" /content/ && unzip -q -n /content/vifood54_train_for_caption.zip 'grounding_data/*' 'vifood_2999_extracted/*' -d "$ROOT"
-  echo "ảnh train: $(ls vifood_2999_extracted | wc -l) + $(ls grounding_data/vifood54/images/vifood | wc -l)"
+  if [ -f "$z" ]; then
+    cp -n "$z" /content/ && unzip -q -n /content/vifood54_train_for_caption.zip 'grounding_data/*' 'vifood_2999_extracted/*' -d "$ROOT"
+  else  # không có gói riêng: lấy ảnh từ vifood54_dataset.zip, train_od.jsonl từ zip handoff (như setup_colab / data2)
+    local d=$VDRIVE/data/vifood54_dataset.zip h=$VDRIVE/data/vifood54_handoff_data_and_preds.zip
+    [ -f "$d" ] || { echo "!! thiếu $d"; exit 1; }
+    cp -n "$d" /content/ && unzip -q -n /content/vifood54_dataset.zip -d "$ROOT"
+    if [ ! -f grounding_data/vifood54/annotations_en/train_od.jsonl ] && [ -f "$h" ]; then
+      python3 - "$h" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for i in z.infolist():
+    if i.filename.startswith('grounding_data/vifood54/annotations_en/') and not i.is_dir():
+        z.extract(i, '.')
+PY
+    fi
+  fi
+  [ -f grounding_data/vifood54/annotations_en/train_od.jsonl ] || { echo "!! không tìm thấy annotations_en/train_od.jsonl"; exit 1; }
+  python3 - <<'PY'
+import json, os
+rows = [json.loads(l) for l in open('grounding_data/vifood54/annotations_en/train_od.jsonl', encoding='utf-8')]
+miss = [r['filename'] for r in rows if not os.path.exists(r['filename'])]
+print(f'ảnh train: {len(rows)} dòng, thiếu file {len(miss)}', miss[:3])
+assert not miss, 'thiếu ảnh train'
+PY
 }
 
 ensure_vllm() {
