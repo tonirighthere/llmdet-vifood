@@ -401,3 +401,28 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 - R thấp còn lại nằm ở bánh giò (10 box đích so với 40 box GT) và ốc (11 so với 26): ảnh có nhiều chiếc/đĩa, teacher chỉ bắt được một phần. Ghi vào phần hạn chế; không mở biến thể mới.
 - Theo mục 9.10, v3 là phiên bản **CHỐT**. Cổng chính thức xét trên tập giữ riêng, đo một lần duy nhất.
 - Lần chạy nhầm `GT=holdout` trước khi có nhãn không đo gì (chưa có file GT), nên tập giữ riêng vẫn còn nguyên.
+
+**Cổng chính thức, đo trên tập giữ riêng (17/12/2026, đo MỘT lần): ĐẠT.**
+
+- Mẫu: 48 ảnh rút (6 ảnh/món, seed 1). Người gán đã xoá 4 ảnh sai món (bánh giò 1, bánh pía 2, 1 ảnh món khác), còn 44 ảnh và 116 box GT.
+- **P = 0,800 [0,659; 0,922] · R = 0,552 [0,457; 0,667]** → đạt cổng P ≥ 0,6 và R ≥ 0,5 theo giá trị điểm.
+
+| Lớp | P | R |
+|---|---|---|
+| cao_lau | 0,86 | 1,00 |
+| com_tam | 1,00 | 1,00 |
+| oc | 1,00 | 1,00 |
+| sup_cua | 1,00 | 0,89 |
+| banh_gio | 0,80 | 0,50 |
+| nem_chua | 0,68 | 0,57 |
+| quay | 0,65 | 0,38 |
+| banh_pia | 1,00 | 0,30 |
+
+**Ghi trung thực vào báo cáo:**
+1. Cận dưới CI của R (0,457) nằm dưới 0,5. Cổng được xét theo giá trị điểm như đã ghi từ trước; kết luận là **"đạt, biên mỏng"**.
+2. Người gán tập giữ riêng là Trường, người đã xem kết quả teacher trước đó; có làm theo quy ước gán nhãn của ViFood-54 và không mở ảnh box của teacher khi gán. Đây là một nguồn thiên lệch tiềm năng.
+3. Ba món dọn trong đồ đựng (cơm tấm, cao lầu, ốc) đạt khoảng 1,0 trên tập giữ riêng, khớp với tập dev, nên kết quả v3 không phải do khớp quá mức trên dev.
+4. R thấp nằm ở các món nhiều chiếc trong một ảnh (bánh pía, quẩy, nem chua): pseudo-box **thiếu box** chứ ít khi sai box. Điều này hợp với việc E2 học được, vì box thiếu chỉ làm mất bớt tín hiệu dương, không đưa vào nhãn sai.
+5. 4/48 ảnh (8%) trong D2 cuối bị người gán xác nhận là sai món. Đây là ước lượng nhiễu nhãn ảnh của D2 (CI rộng). D2 **giữ nguyên**, không lọc lại theo tập đo.
+
+→ **Chốt p4h = `pseudo_D2_v3.jsonl` (1.256 ảnh).** Sang p4i.
