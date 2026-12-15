@@ -8,6 +8,8 @@
 #   bash scripts/vifood54/colab/crawl_d2.sh screen   # GPU (L4/A100): Qwen3-VL-8B sàng lọc -> trang duyệt review_*.html
 #   bash scripts/vifood54/colab/crawl_d2.sh review   # chỉ sinh lại trang duyệt
 #   bash scripts/vifood54/colab/crawl_d2.sh apply    # chốt D2 từ quyết định duyệt tay -> d2_final.jsonl, GATE_G41_final.md
+#   bash scripts/vifood54/colab/crawl_d2.sh annot-export            # gói 100 ảnh gán box (sau apply)
+#   COCO=<file> bash scripts/vifood54/colab/crawl_d2.sh annot-import  # nhập file COCO từ CVAT/Label Studio
 #   bash scripts/vifood54/colab/crawl_d2.sh status
 # Mọi bước chạy lại an toàn (bỏ qua phần đã làm). Token Openverse (không bắt buộc): Colab Secrets
 # OPENVERSE_CLIENT_ID / OPENVERSE_CLIENT_SECRET, nạp bằng userdata.get rồi export trong ô code.
@@ -61,6 +63,8 @@ case $MODE in
     python3 $C/make_review.py --d2 "$D2" ;;
   review)  link_dirs; python3 $C/make_review.py --d2 "$D2" ;;
   apply)   link_dirs; mkdir -p "$D2/review/decisions"; python3 $C/apply_review.py --d2 "$D2" ;;
+  annot-export) link_dirs; python3 $C/annot100.py export --d2 "$D2" ;;
+  annot-import) link_dirs; python3 $C/annot100.py import --d2 "$D2" --coco "${COCO:?đặt COCO=<file COCO>}" ;;
   status)
     link_dirs
     python3 - <<'PY'
@@ -78,5 +82,5 @@ for c in cls:
     print(f'{c:10s} {n:8d} {man[c]:8d} {scr[c]:7d} {dec[c]:10d} {fin[c]:8d}')
 PY
     ;;
-  *) echo "MODE: collect | pages | fetch | clean | screen | review | apply | status"; exit 1 ;;
+  *) echo "MODE: collect | pages | fetch | clean | screen | review | apply | annot-export | annot-import | status"; exit 1 ;;
 esac

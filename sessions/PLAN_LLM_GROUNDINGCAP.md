@@ -208,3 +208,19 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
    - Đi tiếp 1 tầng sang bài cùng tên miền có tên món trong đường dẫn.
    - Tôn trọng robots.txt, ≥ 1 s/tên miền.
    - Ảnh rác (quảng cáo, nguyên liệu, dụng cụ) do clean + VLM + người lọc. Quy tắc 1–7 giữ nguyên.
+
+### 9.5. Lộ trình sau khi thu ảnh D2 (16/12/2026, ghi trước khi có pseudo-box)
+
+| # | Bước | Ai / máy | Đầu ra | Cổng / ghi chú |
+|---|---|---|---|---|
+| 1 | Duyệt tay trang `review_<món>.html` → `crawl_d2.sh apply` | Trường + thành viên / CPU | `d2_final.jsonl`, `GATE_G41_final.md` | ≥ 120 (mục tiêu 200) ảnh/món |
+| 2 | `crawl_d2.sh annot-export` → thành viên gán box 100 ảnh → `annot-import` | thành viên / CVAT | `box_annot_100.jsonl` | Chỉ món đích; ảnh đã xoay theo EXIF |
+| 3 | Caption D2: `caption_qwen.sh d2` (B, Qwen3-VL-8B BF16) | L4 | `d2_B.jsonl` | Song song với bước 2 |
+| 4 | Gemma kiểm chứng + tách cụm cho D1 (`train_B.jsonl`) và D2 | A100 (Gemma 12B BF16 không vừa L4) | `phrases_*.jsonl` | Tỉ lệ bị bác ≤ 10% |
+| 5 | Teacher MM-GDINO Swin-L: cụm → box; D2 bỏ ảnh < 3 box (nới ≥ 2 theo 9.4 điểm 6); D1 khớp box GT | L4 (runtime mmdet) | pseudo-box D2 (khóa MD5), region caption D1 | **P ≥ 0,6, R ≥ 0,5** trên 100 ảnh |
+| 6 | `build_groundingcap.py`: D1′ (2.550) + D2, R1–R3, kiểm rò rỉ | CPU | annotations E2 (khóa MD5) | Không tên novel trong D1′ |
+| 7 | E2a (2 seed) → E2b → (E1b) | L4 / A100 | checkpoint, preds | Quy tắc chấp nhận mục 9 |
+| 8 | Đánh giá + CI + SigLIP (R6) + báo cáo | CPU | mục mới trong báo cáo | — |
+
+- **P/R của pseudo-box**: tính cùng lớp, IoU ≥ 0,5, theo `match_stats` của `make_pseudo_boxes.py`; so với mốc OV-S1P gốc (0,619 / 0,606).
+- Ảnh đưa vào teacher và vào đánh giá phải **đã xoay theo EXIF**, giống ảnh trong gói gán box.

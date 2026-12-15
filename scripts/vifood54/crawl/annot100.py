@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""G4.1/p4c — gói 100 ảnh D2 để gán box tay (CVAT / Label Studio) và nhập lại kết quả, chỉ để ĐO pseudo-box (p4h).
+
+Quy ước (plan mục 4 + HUONG_DAN mục 6): chỉ vẽ box cho MÓN ĐÍCH của thư mục (mỗi chiếc/đĩa/tô một box, như ViFood-54);
+nhãn = tên thư mục (banh_gio, ...). P/R tính như make_pseudo_boxes.py: cùng lớp, IoU ≥ 0,5. 100 ảnh này KHÔNG dùng để
+chọn ngưỡng hay để train.
+
+    python scripts/vifood54/crawl/annot100.py export --d2 grounding_data/vifood54/crawl_d2
+        -> <d2>/annot100/annot100_images.zip (ảnh đã xoay theo EXIF, tên <lớp>__<file>), labels_cvat.json,
+           labels_labelstudio.xml, manifest.json
+    python scripts/vifood54/crawl/annot100.py import --d2 grounding_data/vifood54/crawl_d2 --coco <file COCO xuất ra>
+        -> <d2>/box_annot_100.jsonl  {filename, width, height, instances:[{bbox:[x1,y1,x2,y2], label}]}
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import sys
+import zipfile
+
+from PIL import Image, ImageOps
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, HERE)
+from clean_crawl import NOVEL  # noqa: E402
+
+COLORS = ['#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#46f0f0', '#f032e6']
+
+
+def flat_name(filename: str) -> str:
+    p = filename.replace('\\', '/').split('/')
+    return f'{p[-2]}__{os.path.splitext(p[-1])[0]}.jpg'
+
+
+def cmd_export(a: argparse.Namespace) -> None:
+    d2 = os.path.abspath(a.d2)
+    with open(os.path.join(d2, 'box_annot_sample.txt'), encoding='utf-8') as f:
+        files = [x.strip() for x in f if x.strip()]
+    if len(files) < 80:
+        print(f'!! chỉ có {len(files)} ảnh trong box_annot_sample.txt (chạy crawl_d2.sh apply sau khi duyệt?)')
+    out = os.path.join(d2, 'annot100')
+    os.makedirs(out, exist_ok=True)
+    man = {}
+    with zipfile.ZipFile(os.path.join(out, 'annot100_images.zip'), 'w', zipfile.ZIP_STORED) as z:
+        for fn in files:
+            im = ImageOps.exif_transpose(Image.open(os.path.join(ROOT, fn))).convert('RGB')
+            name = flat_name(fn)
+            tmp = os.path.join(out, '_tmp.jpg')
+            im.save(tmp, quality=95)
+            z.write(tmp, name)
+            man[name] = {'filename': fn, 'width': im.width, 'height': im.height, 'label': fn.replace('\\', '/').split('/')[-2]}
+        os.remove(tmp)
+    with open(os.path.join(out, 'manifest.json'), 'w', encoding='utf-8') as f:
+        json.dump(man, f, ensure_ascii=False, indent=1)
+    labels = [{'name': c, 'color': COLORS[i], 'type': 'rectangle', 'attributes': []} for i, c in enumerate(NOVEL)]
+    with open(os.path.join(out, 'labels_cvat.json'), 'w', encoding='utf-8') as f:
+        json.dump(labels, f, indent=1)
+    xml = ('<View>\n  <Image name="image" value="$image" zoom="true"/>\n  <RectangleLabels name="label" toName="image">\n'
+           + ''.join(f'    <Label value="{c}" background="{COLORS[i]}"/>\n' for i, c in enumerate(NOVEL))
+           + '  </RectangleLabels>\n</View>\n')
+    with open(os.path.join(out, 'labels_labelstudio.xml'), 'w', encoding='utf-8') as f:
+        f.write(xml)
+    per = collections.Counter(v['label'] for v in man.values())
+    print(f'{len(man)} ảnh -> {out}/annot100_images.zip · theo lớp {dict(per)}')
+
+
+def cmd_import(a: argparse.Namespace) -> None:
+    d2 = os.path.abspath(a.d2)
+    with open(os.path.join(d2, 'annot100', 'manifest.json'), encoding='utf-8') as f:
+        man: dict[str, dict] = json.load(f)
+    with open(a.coco, encoding='utf-8') as f:
+        coco = json.load(f)
+    cats = {c['id']: c['name'] for c in coco['categories']}
+    bad_cat = sorted(set(cats.values()) - set(NOVEL))
+    if bad_cat:
+        raise SystemExit(f'!! nhãn lạ trong file COCO: {bad_cat}; chỉ dùng {list(NOVEL)}')
+    img_of: dict[int, str] = {}
+    for im in coco['images']:
+        base = os.path.basename(im['file_name'].replace('\\', '/'))
+        key = next((k for k in man if base.endswith(k)), None)  # Label Studio thêm tiền tố băm vào tên file
+        if key is None:
+            raise SystemExit(f'!! ảnh {im["file_name"]} không có trong gói xuất')
+        if (im['width'], im['height']) != (man[key]['width'], man[key]['height']):
+            raise SystemExit(f'!! {key}: kích thước {im["width"]}x{im["height"]} khác gói xuất '
+                             f'{man[key]["width"]}x{man[key]["height"]} (đã đổi ảnh?)')
+        img_of[im['id']] = key
+    boxes: dict[str, list[dict]] = collections.defaultdict(list)
+    wrong = 0
+    for an in coco['annotations']:
+        key = img_of[an['image_id']]
+        x, y, w, h = an['bbox']
+        lab = cats[an['category_id']]
+        wrong += lab != man[key]['label']
+        boxes[key].append({'bbox': [round(x, 1), round(y, 1), round(x + w, 1), round(y + h, 1)], 'label': lab})
+    rows = [{'filename': v['filename'], 'width': v['width'], 'height': v['height'], 'instances': boxes.get(k, [])}
+            for k, v in man.items() if k in img_of.values()]
+    empty = [r['filename'] for r in rows if not r['instances']]
+    with open(os.path.join(d2, 'box_annot_100.jsonl'), 'w', encoding='utf-8') as f:
+        f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)
+    print(f'{len(rows)}/{len(man)} ảnh · {sum(len(r["instances"]) for r in rows)} box · ảnh không có box: {len(empty)} '
+          f'· box mang nhãn khác thư mục: {wrong}')
+    if len(rows) < len(man):
+        print(f'!! thiếu {len(man) - len(rows)} ảnh trong file COCO (chưa gán xong?)')
+    if empty:
+        print('   ảnh không có box (kiểm lại: món đích thật sự không có trong ảnh?):', empty[:10])
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    e = sub.add_parser('export')
+    e.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
+    i = sub.add_parser('import')
+    i.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
+    i.add_argument('--coco', required=True)
+    a = ap.parse_args()
+    {'export': cmd_export, 'import': cmd_import}[a.cmd](a)
+
+
+if __name__ == '__main__':
+    main()

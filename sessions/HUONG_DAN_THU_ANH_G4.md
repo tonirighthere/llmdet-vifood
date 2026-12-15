@@ -110,8 +110,30 @@ python scripts/vifood54/crawl/clean_crawl.py --raw <đường dẫn crawl_raw> -
 - Đọc `crawl_d2/GATE_G41.md`: lớp nào "CHƯA ĐẠT" thì thu thêm vào `crawl_raw/<lớp>/` rồi chạy lại vào thư mục `--out` mới.
 - Soát tay nhanh **10% mỗi lớp** trong `crawl_d2/images/<lớp>/` theo mục 2; ảnh sai đưa ra khỏi `crawl_raw` và chạy lại.
 
-## 6. Gán box 100 ảnh (chỉ để đo chất lượng pseudo-box)
-- Danh sách: `crawl_d2/box_annot_sample.txt` (chọn ngẫu nhiên seed 0 sau lọc, ~12–13 ảnh/lớp).
-- Gán box **chỉ cho món đích của thư mục** (mỗi chiếc/đĩa một box, quy ước giống ViFood-54), xuất COCO JSON
-  `crawl_d2/box_annot_100.json`. Công cụ: CVAT hoặc Label Studio như lúc gán ViFood-54.
-- Không dùng 100 ảnh này để chọn ngưỡng hay để train; chỉ đo precision/recall pseudo-box (cổng G4.4: P ≥ 0,6, R ≥ 0,5).
+## 6. Gán box 100 ảnh (chỉ để đo chất lượng pseudo-box) — cập nhật 16/12
+
+**Làm SAU khi đã duyệt xong và chạy `crawl_d2.sh apply`.** Lý do: 100 ảnh được chọn từ tập D2 cuối cùng.
+
+1. **Trường (Colab):** `!bash scripts/vifood54/colab/crawl_d2.sh annot-export` sẽ tạo trong `MyDrive/vifood/crawl_d2/annot100/`:
+   - `annot100_images.zip`: 100 ảnh, khoảng 12–13 ảnh/món, đã xoay đúng chiều theo EXIF, tên `<món>__<file>.jpg`;
+   - `labels_cvat.json` và `labels_labelstudio.xml`: 8 nhãn.
+
+   Chia sẻ thư mục này cho thành viên.
+2. **Thành viên, nếu dùng CVAT** (app.cvat.ai, tài khoản miễn phí):
+   - Projects → **+** → Create project, tên `vifood_d2_box100`.
+   - Tab **Raw**: dán nội dung `labels_cvat.json` → Submit.
+   - Trong project, **Create task** → kéo thả `annot100_images.zip` → Submit & Open.
+   - Vẽ box bằng công cụ Rectangle.
+   - Xong thì vào Menu → **Export task dataset** → chọn **COCO 1.0** → tải về file zip, trong đó có `annotations/instances_default.json`.
+3. **Thành viên, nếu dùng Label Studio:**
+   - Tạo project, dán `labels_labelstudio.xml` vào Labeling Setup → Code, rồi import các ảnh đã giải nén.
+   - Xong thì Export → **COCO**.
+4. **Quy tắc vẽ** (giống lúc gán ViFood-54; đã ghi trước ở plan mục 4):
+   - **Chỉ vẽ box cho MÓN ĐÍCH** (món của thư mục, cũng là tiền tố tên file), dùng nhãn trùng tên thư mục. Không vẽ các món khác.
+   - **Mỗi chiếc / đĩa / tô / phần là một box**, sát mép, **theo đúng quy ước khung đã dùng khi gán ViFood-54** (cùng cách xử lý đồ đựng như tô, đĩa, lá gói). Ví dụ 5 chiếc bánh pía rời nhau là 5 box; một đĩa ốc là 1 box.
+   - Món bị che hơn 70% hoặc quá nhỏ (dưới khoảng 20 px) thì bỏ qua.
+   - Ảnh nào thực ra không có món đích thì để trống, không vẽ gì, và ghi tên file lại để báo Trường.
+5. **Trường (Colab):** đưa file COCO lên Drive rồi chạy
+   `!COCO=/content/drive/MyDrive/vifood/crawl_d2/annot100/instances_default.json bash scripts/vifood54/colab/crawl_d2.sh annot-import`
+   → tạo ra `crawl_d2/box_annot_100.jsonl` (script tự kiểm: đủ ảnh, đúng kích thước, đúng nhãn).
+6. **Không dùng 100 ảnh này để chọn ngưỡng hay để train.** Chỉ dùng để đo precision/recall của pseudo-box (cổng G4.4: P ≥ 0,6 và R ≥ 0,5; tính cùng lớp, IoU ≥ 0,5, giống `make_pseudo_boxes.py`).
