@@ -62,6 +62,9 @@ def pool_sample(d2: str, per_class: int, seed: int, cap: int, per_page: int) -> 
 
 def cmd_export(a: argparse.Namespace) -> None:
     d2 = os.path.abspath(a.d2)
+    if os.path.exists(os.path.join(d2, 'annot100', 'manifest.json')) and not a.force:
+        raise SystemExit('!! đã có gói gán box (annot100/manifest.json) — đang được gán, KHÔNG xuất lại '
+                         '(sẽ đổi mẫu ảnh). Chỉ dùng --force nếu chắc chắn bỏ gói cũ.')
     if a.pool_per_class:
         files = pool_sample(d2, a.pool_per_class, a.seed, a.cap, a.per_page)
     else:
@@ -151,6 +154,7 @@ def main() -> None:
     e.add_argument('--pool-per-class', type=int, default=0,
                    help='rút từ nhóm duyệt (VLM keep/check) thay vì box_annot_sample.txt, vd. 15 -> 120 ảnh')
     e.add_argument('--seed', type=int, default=0)
+    e.add_argument('--force', action='store_true')
     e.add_argument('--cap', type=int, default=260)
     e.add_argument('--per-page', type=int, default=3)
     i = sub.add_parser('import')

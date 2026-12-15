@@ -192,7 +192,7 @@ def main() -> None:
     with open(os.path.join(out, 'box_annot_sample.txt'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(pick) + '\n')
     print('\n'.join(lines))
-    print(f'giữ {len(rows)} ảnh -> {out}; {len(pick)} ảnh để gán box tay -> box_annot_sample.txt')
+    print(f'giữ {len(rows)} ảnh -> {out}')
 
 
 if __name__ == '__main__':
