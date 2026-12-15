@@ -62,20 +62,33 @@ def pool_sample(d2: str, per_class: int, seed: int, cap: int, per_page: int) -> 
 
 def cmd_export(a: argparse.Namespace) -> None:
     d2 = os.path.abspath(a.d2)
-    if os.path.exists(os.path.join(d2, 'annot100', 'manifest.json')) and not a.force:
+    pack = 'annot_holdout' if a.holdout_per_class else 'annot100'
+    if os.path.exists(os.path.join(d2, pack, 'manifest.json')) and not a.force:
         raise SystemExit('!! đã có gói gán box (annot100/manifest.json) — đang được gán, KHÔNG xuất lại '
                          '(sẽ đổi mẫu ảnh). Chỉ dùng --force nếu chắc chắn bỏ gói cũ.')
-    if a.pool_per_class:
+    if a.holdout_per_class:  # plan 9.10: tập đo GIỮ RIÊNG, rút từ D2 cuối, không trùng gói annot100
+        import random
+        used = {v['filename'] for v in json.load(open(os.path.join(d2, 'annot100', 'manifest.json'), encoding='utf-8')).values()}
+        fin = [json.loads(x) for x in open(os.path.join(d2, 'd2_final.jsonl'), encoding='utf-8') if x.strip()]
+        rng = random.Random(a.seed)
+        files = []
+        for cls in NOVEL:
+            fs = sorted(r['filename'] for r in fin if r['class_dir'] == cls and r['filename'] not in used)
+            rng.shuffle(fs)
+            files += fs[:a.holdout_per_class]
+    elif a.pool_per_class:
         files = pool_sample(d2, a.pool_per_class, a.seed, a.cap, a.per_page)
     else:
         with open(os.path.join(d2, 'box_annot_sample.txt'), encoding='utf-8') as f:
             files = [x.strip() for x in f if x.strip()]
-    if len(files) < 80:
+    if not files:
+        raise SystemExit('!! không chọn được ảnh nào (D2 cuối đã nằm hết trong gói annot100?)')
+    if len(files) < 80 and not a.holdout_per_class:
         print(f'!! chỉ có {len(files)} ảnh được chọn (nhóm duyệt quá nhỏ, hoặc chưa chạy crawl_d2.sh apply?)')
-    out = os.path.join(d2, 'annot100')
+    out = os.path.join(d2, pack)
     os.makedirs(out, exist_ok=True)
     man = {}
-    with zipfile.ZipFile(os.path.join(out, 'annot100_images.zip'), 'w', zipfile.ZIP_STORED) as z:
+    with zipfile.ZipFile(os.path.join(out, f'{pack}_images.zip'), 'w', zipfile.ZIP_STORED) as z:
         for fn in files:
             im = ImageOps.exif_transpose(Image.open(os.path.join(ROOT, fn))).convert('RGB')
             name = flat_name(fn)
@@ -95,12 +108,13 @@ def cmd_export(a: argparse.Namespace) -> None:
     with open(os.path.join(out, 'labels_labelstudio.xml'), 'w', encoding='utf-8') as f:
         f.write(xml)
     per = collections.Counter(v['label'] for v in man.values())
-    print(f'{len(man)} ảnh -> {out}/annot100_images.zip · theo lớp {dict(per)}')
+    print(f'{len(man)} ảnh -> {out}/{pack}_images.zip · theo lớp {dict(per)}')
 
 
 def cmd_import(a: argparse.Namespace) -> None:
     d2 = os.path.abspath(a.d2)
-    with open(os.path.join(d2, 'annot100', 'manifest.json'), encoding='utf-8') as f:
+    pack = a.pack
+    with open(os.path.join(d2, pack, 'manifest.json'), encoding='utf-8') as f:
         man: dict[str, dict] = json.load(f)
     with open(a.coco, encoding='utf-8') as f:
         coco = json.load(f)
@@ -132,7 +146,8 @@ def cmd_import(a: argparse.Namespace) -> None:
              'in_final': None if final is None else v['filename'] in final}
             for k, v in man.items() if k in img_of.values()]
     empty = [r['filename'] for r in rows if not r['instances']]
-    with open(os.path.join(d2, 'box_annot_100.jsonl'), 'w', encoding='utf-8') as f:
+    out_name = 'box_annot_100.jsonl' if pack == 'annot100' else f'box_{pack}.jsonl'
+    with open(os.path.join(d2, out_name), 'w', encoding='utf-8') as f:
         f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)
     print(f'{len(rows)}/{len(man)} ảnh · {sum(len(r["instances"]) for r in rows)} box · ảnh không có box: {len(empty)} '
           f'· box mang nhãn khác thư mục: {wrong}')
@@ -170,12 +185,14 @@ def main() -> None:
     e.add_argument('--pool-per-class', type=int, default=0,
                    help='rút từ nhóm duyệt (VLM keep/check) thay vì box_annot_sample.txt, vd. 15 -> 120 ảnh')
     e.add_argument('--seed', type=int, default=0)
+    e.add_argument('--holdout-per-class', type=int, default=0, help='tập đo giữ riêng (plan 9.10), vd. 6 -> 48 ảnh, seed 1')
     e.add_argument('--force', action='store_true')
     e.add_argument('--cap', type=int, default=260)
     e.add_argument('--per-page', type=int, default=3)
     i = sub.add_parser('import')
     i.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     i.add_argument('--coco', required=True)
+    i.add_argument('--pack', default='annot100', choices=['annot100', 'annot_holdout'])
     i.add_argument('--missing-as-reject', action='store_true',
                    help='ảnh bị người gán xóa khỏi task (sai món) -> ghi quyết định loại cho apply_review')
     a = ap.parse_args()

@@ -56,5 +56,18 @@ case $MODE in
     bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
     python3 scripts/vifood54/weak/phrase_pseudo_box.py select-d2 --teacher "$OUT/teacher_D2_v2.jsonl" \
       --phrases "$PH/phrases_final_D2.jsonl" --out "$OUT/pseudo_D2_v2.jsonl" ;;
-  *) echo "MODE: ckpt | infer | select | infer-v2 | select-v2"; exit 1 ;;
+  infer-unit)  # plan 9.10: tên lớp + plate + bowl (khung cả đĩa/tô), chỉ D2
+    ckpt
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
+    cd llmdet_vietnamese_food
+    PYTHONPATH=. python ../scripts/vifood54/weak/phrase_pseudo_box.py infer --set D2 --unit-prompt \
+      --phrases "$PH/phrases_final_D2.jsonl" --prepend-name ../grounding_data/vifood54/crawl_d2/d2_final.jsonl \
+      --out "$OUT/teacher_D2_unit.jsonl" ;;
+  select-v3)  # GT=box_annot_100 (dev) mặc định; GT=holdout để đo trên tập giữ riêng
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
+    G=grounding_data/vifood54/crawl_d2/box_annot_100.jsonl; TAG=v3
+    [ "${GT:-dev}" = holdout ] && { G=grounding_data/vifood54/crawl_d2/box_annot_holdout.jsonl; TAG=v3_holdout; }
+    python3 scripts/vifood54/weak/phrase_pseudo_box.py select-d2 --teacher "$OUT/teacher_D2_v2.jsonl" \
+      --unit "$OUT/teacher_D2_unit.jsonl" --phrases "$PH/phrases_final_D2.jsonl" --gt "$G" --out "$OUT/pseudo_D2_$TAG.jsonl" ;;
+  *) echo "MODE: ckpt | infer | select | infer-v2 | select-v2 | infer-unit | select-v3"; exit 1 ;;
 esac

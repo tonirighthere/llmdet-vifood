@@ -353,3 +353,35 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
     - (H2) **lệch độ chi tiết**: GT khoanh từng chiếc (bánh giò 40 box/9 ảnh), teacher khoanh cả cụm;
     - (H3) **khoanh nhầm vật khác**.
   - Đo bằng IoP (giao/box dự đoán) và IoG (giao/box GT) của từng box đích so với box GT gần nhất, kèm ảnh chồng box.
+
+### 9.10. Soát v2 và phương án v3 (17/12/2026, ghi TRƯỚC khi chạy v3)
+
+**Soát ảnh v2 (Trường), nhận xét theo món:**
+
+| Món | Nhận xét | Giả thuyết |
+|---|---|---|
+| súp cua | khớp GT tốt | — |
+| nem chua | tốt, khoanh từng chiếc | — |
+| quẩy | tốt | — |
+| bánh pía | vài ca chỉ khoanh một phần chiếc bánh; còn thiếu box | — |
+| cơm tấm | teacher khoanh **các thành phần** (cơm, sườn…) thay vì **cả đĩa** | H1 |
+| cao lầu | khoanh thành phần thay vì **cả tô** | H1 |
+| ốc | có ca chỉ khoanh **1 con ốc** trong đĩa nhiều ốc, GT khoanh cả đĩa | H1 |
+| bánh giò | có ca chỉ khoanh nhân, không khoanh cả chiếc | — |
+
+→ **Lỗi chính là H1: lệch quy ước khung.** Theo quy ước gán nhãn của ViFood-54 (áp dụng cho cả tập test), **món phức hợp dọn trong đồ đựng thì khung là cả đĩa/tô**, còn **món từng chiếc thì khung là từng chiếc**.
+
+**Phương án v3** (chỉ đổi khung món đích; mọi tham số khác giữ như v2):
+1. Chạy teacher thêm một lần cho D2 với prompt `"<tên lớp> . plate . bowl"`, khoảng 6 phút trên A100.
+2. **Món dọn trong đồ đựng** = {cơm tấm, cao lầu, ốc, súp cua}:
+   - Mỗi box món đích (chọn như v2) đổi thành **box plate/bowl nhỏ nhất chứa nó**: ≥ 70% diện tích box món nằm trong box đồ đựng, điểm đồ đựng ≥ 0,3.
+   - Không có đồ đựng như vậy thì giữ nguyên box.
+   - Box trùng nhau sau khi đổi được gộp bằng NMS 0,5.
+   - Danh sách món dọn trong đồ đựng lấy từ **quy ước gán nhãn của bộ dữ liệu**, không dò theo kết quả đo. Súp cua vốn đã đúng nên đây cũng là phép kiểm tra không làm hỏng món đang tốt.
+3. **Món từng chiếc** = {bánh giò, bánh pía, nem chua, quẩy}: giữ nguyên v2. Lỗi "chỉ khoanh nhân/một phần" ghi vào phần hạn chế; không thêm luật dò riêng.
+4. **Toàn vẹn phép đo (quan trọng):**
+   - Tập 82 ảnh đã được nhìn khi phân tích v1/v2, nên từ nay là **tập phát triển (dev)**.
+   - Cổng P/R chính thức đo trên **tập GIỮ RIÊNG**: 6 ảnh/món = 48 ảnh, rút ngẫu nhiên seed 1 từ D2 cuối, không trùng gói 120 ảnh.
+   - Thành viên gán box như trước. Kết quả v3 trên tập giữ riêng chỉ được đo **một lần**, sau khi v3 đã chốt.
+   - Báo cáo ghi đủ: v1, v2, v3 trên dev, và v3 trên tập giữ riêng.
+5. **Nếu v3 vẫn trượt trên tập giữ riêng:** dùng pseudo-box v3 nhưng ghi rõ chất lượng đo được, rồi bàn lại trước khi train (không thử thêm biến thể).

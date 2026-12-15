@@ -65,6 +65,8 @@ case $MODE in
   review)  link_dirs; python3 $C/make_review.py --d2 "$D2" --cap "${CAP:-260}" --per-page "${PER_PAGE:-3}" ;;
   apply)   link_dirs; mkdir -p "$D2/review/decisions"; python3 $C/apply_review.py --d2 "$D2" ;;
   annot-export) link_dirs; python3 $C/annot100.py export --d2 "$D2" ${PER_CLASS:+--pool-per-class $PER_CLASS} ;;
+  holdout-export) link_dirs; python3 $C/annot100.py export --d2 "$D2" --holdout-per-class "${PER_CLASS:-6}" --seed 1 ;;
+  holdout-import) link_dirs; python3 $C/annot100.py import --d2 "$D2" --pack annot_holdout --coco "${COCO:?đặt COCO=<file COCO>}" ;;
   annot-import) link_dirs; python3 $C/annot100.py import --d2 "$D2" --coco "${COCO:?đặt COCO=<file COCO>}" ;;
   status)
     link_dirs
@@ -83,5 +85,5 @@ for c in cls:
     print(f'{c:10s} {n:8d} {man[c]:8d} {scr[c]:7d} {dec[c]:10d} {fin[c]:8d}')
 PY
     ;;
-  *) echo "MODE: collect | pages | fetch | clean | screen | review | apply | annot-export | annot-import | status"; exit 1 ;;
+  *) echo "MODE: collect | pages | fetch | clean | screen | review | apply | annot-export | annot-import | holdout-export | holdout-import | status"; exit 1 ;;
 esac

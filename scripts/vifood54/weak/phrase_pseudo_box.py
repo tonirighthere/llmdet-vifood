@@ -78,7 +78,9 @@ def cmd_infer(a: argparse.Namespace) -> None:
     with open(a.out, 'a', encoding='utf-8') as f:
         for k, r in enumerate(rows, 1):
             phrases = [p['text'] for p in r['phrases']]
-            if name_of:
+            if name_of and a.unit_prompt:  # plan 9.10: chỉ tên lớp + đồ đựng (khung "cả đĩa/tô")
+                phrases = [name_of[r['filename']]] + list(UNIT_WORDS)
+            elif name_of:
                 phrases = [name_of[r['filename']]] + [p for p in phrases if p != name_of[r['filename']]]
             text, tp = build_prompt(phrases)
             im = ImageOps.exif_transpose(Image.open(os.path.join(ROOT, r['filename']))).convert('RGB')
@@ -161,9 +163,33 @@ def kept_boxes(t: dict, allowed: set[str], kind: Optional[dict[str, str]] = None
 
 # Tham số chọn box món đích = Params mặc định của make_pseudo_boxes.py (OV-S1P gốc: P 0,619 / R 0,606), KHÔNG dò lại.
 MIN_SCORE, MIN_TOP, ABS_THR, REL_THR, MAX_PER_IMG = 0.05, 0.10, 0.25, 0.6, 8
+# plan 9.10 — quy ước khung GT ViFood-54: món phức hợp dọn trong đồ đựng -> box = cả đĩa/tô; món từng chiếc -> box từng chiếc
+UNIT_WORDS = ('plate', 'bowl')
+IN_CONTAINER = {'com_tam', 'cao_lau', 'oc', 'sup_cua'}
+UNIT_THR, UNIT_IOP = 0.3, 0.7
 
 
-def select_name(t: dict, allowed: set[str], kind: dict[str, str]
+def to_container(tb: np.ndarray, unit: Optional[dict]) -> np.ndarray:
+    """Box món đích (K,4) -> box đồ đựng nhỏ nhất chứa nó (≥ 70% diện tích box món nằm trong), điểm đồ đựng ≥ 0,3;
+    không có thì giữ nguyên. Box trùng nhau sau khi đổi được gộp ở bước gọi."""
+    if unit is None or not len(tb):
+        return tb
+    cb = np.array([b[:4] for b in unit['boxes'] if b[5] != 0 and b[4] >= UNIT_THR], dtype=np.float64).reshape(-1, 4)
+    if not len(cb):
+        return tb
+    out = tb.copy()
+    for k, b in enumerate(tb):
+        iw = np.clip(np.minimum(b[2], cb[:, 2]) - np.maximum(b[0], cb[:, 0]), 0, None)
+        ih = np.clip(np.minimum(b[3], cb[:, 3]) - np.maximum(b[1], cb[:, 1]), 0, None)
+        iop = iw * ih / max((b[2] - b[0]) * (b[3] - b[1]), 1e-9)          # (C,) phần box món nằm trong đồ đựng
+        ok = np.where(iop >= UNIT_IOP)[0]
+        if len(ok):
+            areas = (cb[ok, 2] - cb[ok, 0]) * (cb[ok, 3] - cb[ok, 1])
+            out[k] = cb[ok[int(np.argmin(areas))]]
+    return out
+
+
+def select_name(t: dict, allowed: set[str], kind: dict[str, str], unit: Optional[dict] = None
                 ) -> tuple[np.ndarray, np.ndarray, list[str], set[int]]:
     """plan 9.9. Box món đích: box của thực thể tên lớp (điểm ≥ 0,05) -> NMS 0,5 -> cụm tốt nhất (≥ 0,10) + cụm thêm
     ≥ max(0,25; 0,6 × tốt nhất), tối đa 8. Box cụm khác: như 9.8 (≥ 0,3, chỉ cụm còn sau p4g), bị box đích đè nếu trùng.
@@ -178,6 +204,10 @@ def select_name(t: dict, allowed: set[str], kind: dict[str, str]
         if ts[keep[0]] >= MIN_TOP:
             thr = max(ABS_THR, REL_THR * ts[keep[0]])
             sel = [keep[0]] + [k for k in keep[1:] if ts[k] >= thr][: MAX_PER_IMG - 1]
+    if sel and unit is not None:  # plan 9.10: món dọn trong đồ đựng -> khung cả đĩa/tô; gộp box trùng sau khi đổi
+        tb = tb.copy()
+        tb[sel] = to_container(tb[sel], unit)
+        sel = [sel[j] for j in nms_keep(tb[sel], ts[sel], NMS_IOU)]
     ob, os_, op = kept_boxes(t, allowed - {nm}, kind)
     if sel and len(op):  # box cụm khác trùng box đích -> bỏ (box đích ưu tiên)
         ov = iou_matrix(ob, tb[sel]).max(1)
@@ -207,6 +237,7 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
     fin = {r['filename']: r for r in jl(os.path.join(d2, 'd2_final.jsonl'))}
     ph = {r['filename']: r for r in jl(a.phrases)}
     out_rows, stat = [], collections.defaultdict(collections.Counter)
+    units = {r['filename']: r for r in jl(a.unit)} if a.unit else {}
     for t in jl(a.teacher):
         f = t['filename']
         if f not in fin or f not in ph:
@@ -217,7 +248,7 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
         kind = {p['text']: p['kind'] for p in kept}
         bx, sc, pp = kept_boxes(t, allowed, kind, name)
         if t.get('name_idx') is not None:  # plan 9.9: món đích = thực thể tên lớp, chọn như OV-S1P gốc
-            bx, sc, pp, tgt = select_name(t, allowed, kind)
+            bx, sc, pp, tgt = select_name(t, allowed, kind, units.get(f) if cls in IN_CONTAINER else None)
             how = 'tên lớp' if tgt else 'không có'
             stat[cls]['ảnh'] += 1
             stat[cls][f'đích theo {how}'] += 1
@@ -275,7 +306,7 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
 
 def eval_pr(a: argparse.Namespace, pred_of: dict[str, dict]) -> list[str]:
     """P/R box món đích trên ảnh gán tay còn trong D2 cuối (in_final), TRƯỚC lọc ≥3 box; CI bootstrap theo ảnh."""
-    gt_p = os.path.join(os.path.abspath(a.d2), 'box_annot_100.jsonl')
+    gt_p = a.gt or os.path.join(os.path.abspath(a.d2), 'box_annot_100.jsonl')
     if not os.path.exists(gt_p):
         return ['(chưa có box_annot_100.jsonl -> chưa đo P/R)']
     per_img = []  # (lớp, tp, n_pred, covered, n_gt)
@@ -351,12 +382,15 @@ def main() -> None:
     i.add_argument('--ckpt', default='')
     i.add_argument('--keep-score', type=float, default=0.1, help='lưu box ≥ điểm này (ngưỡng chọn 0,3 áp sau)')
     i.add_argument('--limit', type=int, default=0)
+    i.add_argument('--unit-prompt', action='store_true', help='prompt = tên lớp + plate + bowl (plan 9.10)')
     i.add_argument('--prepend-name', default='', help='d2_final.jsonl: thêm tên lớp làm thực thể đầu prompt (plan 9.9)')
     sd = sub.add_parser('select-d2')
     sd.add_argument('--teacher', required=True)
     sd.add_argument('--phrases', required=True, help='phrases_final_D2.jsonl (sau Gemma + 9.7)')
     sd.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     sd.add_argument('--out', required=True)
+    sd.add_argument('--unit', default='', help='teacher_D2_unit.jsonl (plan 9.10: khung cả đĩa/tô cho món dọn trong đồ đựng)')
+    sd.add_argument('--gt', default='', help='file box gán tay để đo P/R (mặc định <d2>/box_annot_100.jsonl)')
     m = sub.add_parser('match-d1')
     m.add_argument('--teacher', required=True)
     m.add_argument('--phrases', required=True, help='phrases_final_D1.jsonl')
