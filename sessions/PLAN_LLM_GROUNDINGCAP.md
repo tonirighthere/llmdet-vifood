@@ -477,3 +477,25 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
     - `eval_ov.py`: AP_base / AP_novel trên 414 ảnh test, so ghép cặp E2b − E2a (bootstrap 1.000).
     - Quy tắc chấp nhận (mục 5) giữ nguyên.
     - Dao động giữa 2 seed E2a được báo cạnh Δ để đọc kết quả, **không** đổi ngưỡng chấp nhận.
+
+**Kết quả build dữ liệu E2 (17/12/2026), `BUILD_E2_REPORT.md` — kiểm rò rỉ: 6/6 mục = 0:**
+
+- **D1′** = 2.550 ảnh, sau RFS thành 3.137 dòng OD. Class dropout: {40: 0,643; 49: 0,712}.
+- **Caption vùng D1′:**
+
+  | Nguồn | Số box | Tỉ lệ |
+  |---|---|---|
+  | cụm khớp box GT | 6.362 | 54% |
+  | describe.jsonl | 5.142 | 43% |
+  | tên lớp | 302 | 3% |
+
+  → L3 (caption vùng chỉ là tên món) được sửa cho 97% box.
+- **Caption D1′:** bỏ 6 câu có tên novel; 1 ảnh không có caption.
+- **D2** = 1.256 ảnh, chiếm 28,6% mẫu khi trộn.
+  - 2.341 box món đích và 7.536 box cụm khác (trung bình ~6 cụm có box mỗi ảnh, R3).
+  - 100% box món đích có caption vùng "tên + cụm dish".
+  - 1 ảnh có EXIF xoay, đã lưu bản xoay.
+- **MD5:**
+  - `train_od.jsonl` 6d82f329a61bdfa5078c4f22ffa6c125
+  - `train_od_rfs.jsonl` fe76ccc0bf0590b04380c1d39558b4d0
+  - `train_vg_d2.jsonl` 478ba90d0cba20063e5d285ece35d5f2

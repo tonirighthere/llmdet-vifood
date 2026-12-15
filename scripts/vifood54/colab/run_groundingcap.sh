@@ -17,7 +17,7 @@ DE2=$VDRIVE/annotations_e2            # bản khóa trên Drive (R5)
 RUNS=$VDRIVE/runs
 RES=$VDRIVE/results_e2
 TEST_CFG=configs/grounding_dino_swin_t_vifood54_b1_od_en.py   # detector thuần, 54 tên EN
-mkdir -p "$RUNS" "$RES"/{dets,logs}
+mkdir -p "$RUNS" "$RES"/{dets,logs} "$VDRIVE/weights"
 export PYTORCH_ALLOC_CONF=expandable_segments:True
 log() { echo; echo "== $(date +%H:%M:%S) $*"; }
 
@@ -32,6 +32,17 @@ restore_data() {  # dữ liệu E2 trên Drive -> repo, kiểm MD5 (E2a và E2b 
 need_lmm() {
   [ -f huggingface/my_llava-onevision-qwen2-0.5b-ov-2/config.json ] \
     || { echo "!! thiếu huggingface/my_llava-onevision-qwen2-0.5b-ov-2 (LLM của LLMDet) — xem README_DATA / zip vifood54_pretrained"; exit 1; }
+  # config LLaVA trỏ mm_vision_tower = ../huggingface/siglip-so400m-patch14-384 và mm_tunable_parts có mm_vision_tower
+  # -> LlavaQwen nạp cả SigLIP lúc khởi tạo (detector không dùng nó). Thiếu thư mục thì transformers coi là repo id -> lỗi.
+  local SG=huggingface/siglip-so400m-patch14-384
+  if [ ! -f $SG/model.safetensors ]; then
+    if [ -f "$VDRIVE/weights/siglip-so400m-patch14-384.tar" ]; then tar -xf "$VDRIVE/weights/siglip-so400m-patch14-384.tar" -C huggingface
+    else
+      python -c "from huggingface_hub import snapshot_download; snapshot_download('google/siglip-so400m-patch14-384', local_dir='$SG')"
+      tar -cf "$VDRIVE/weights/siglip-so400m-patch14-384.tar" -C huggingface siglip-so400m-patch14-384 || true   # cache cho phiên sau
+    fi
+  fi
+  [ -f $SG/model.safetensors ] || { echo "!! không có $SG"; exit 1; }
 }
 
 train_to() {  # $1 config, $2 work dir, $3 iter cuối, còn lại: --cfg-options
