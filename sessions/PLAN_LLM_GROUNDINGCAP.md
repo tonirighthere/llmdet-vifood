@@ -294,3 +294,23 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
     - D1: giữ nhưng đánh dấu `need_gt`, p4i chỉ nhận khi cụm khớp box GT.
   - Cụm component/chunk vẫn theo Gemma, ngưỡng 0,5.
   - **Diễn giải cho báo cáo:** Gemma-4-12B không nhận ra tên món Việt (cao lầu, bánh pía…), nên phần kiểm chứng "cụm có tên món" thực chất là kiểm tra kiến thức tên món của Gemma. Vì vậy kiểm chứng tên món phải dựa vào người (duyệt D2) hoặc box GT (D1). Gemma vẫn có ích với cụm mô tả chung (thành phần, đồ đựng).
+
+### 9.8. p4h — quy tắc chọn pseudo-box (16/12/2026, ghi TRƯỚC khi có kết quả teacher)
+
+1. **Teacher:** MM-GDINO Swin-L (O365 + GoldG, chưa fine-tune trên ViFood).
+   - Mỗi ảnh một prompt: các cụm nối bằng " . ". Chạy trên **mọi cụm**; lọc áp sau trên CPU.
+   - Ảnh xoay theo EXIF trước khi đưa vào. D1 không có ảnh nào cần xoay (đã kiểm 3.138 ảnh).
+2. **Box được dùng:**
+   - chỉ box của cụm còn lại sau p4g (Gemma + 9.7), điểm ≥ **0,3**;
+   - NMS không phân lớp, IoU 0,5. Thứ tự ưu tiên giữ box: cụm dish có tên món đích → cụm dish khác → cụm còn lại, rồi theo điểm. Mục đích là để box món đích không bị box thành phần điểm cao hơn đè mất.
+3. **Box món đích (D2):**
+   - mọi box của cụm dish chứa tên món mức ảnh (biến thể B dùng đúng tên);
+   - nếu không có cụm như vậy: box của cụm dish có điểm cao nhất;
+   - không có cụm dish nào: ảnh bị bỏ.
+   - Các box khác là box grounding theo cụm, không gắn nhãn lớp.
+4. **Lọc theo số box:** ≥ 3 box/ảnh. Lớp nào còn < 120 ảnh thì dùng ≥ 2 box cho riêng lớp đó (9.4 điểm 6). Ghi MD5 của `pseudo_D2.jsonl`.
+5. **P/R:**
+   - Đo trên ảnh gán tay còn trong D2 cuối, **trước** bước lọc số box.
+   - Box món đích so với box GT cùng lớp, IoU ≥ 0,5; ghép tham lam theo điểm.
+   - CI bootstrap theo ảnh, 1.000 lần, seed 0. Cổng P ≥ 0,6 và R ≥ 0,5.
+6. **D1 (R1):** box teacher của từng cụm khớp box GT có IoU lớn nhất (≥ 0,5) thì thành region caption của box GT đó. Cụm dish `need_gt` chỉ được nhận khi khớp.

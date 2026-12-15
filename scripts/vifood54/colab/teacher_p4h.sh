@@ -2,6 +2,7 @@
 # G4 p4h trên Colab — runtime mmdet (chạy setup_colab.sh TRƯỚC; KHÔNG dùng runtime vLLM).
 #   bash scripts/vifood54/colab/teacher_p4h.sh ckpt     # tải trọng số MM-GDINO Swin-L (cache trên Drive)
 #   bash scripts/vifood54/colab/teacher_p4h.sh infer    # D2 rồi D1 -> $VDRIVE/pseudo_v1/teacher_D2/D1.jsonl (chạy lại tự nối tiếp)
+#   bash scripts/vifood54/colab/teacher_p4h.sh select   # CPU: pseudo_D2.jsonl + PSEUDO_D2_REPORT.md (P/R) + d1_phrase_gt.jsonl
 set -euo pipefail
 MODE=${1:-infer}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd); cd "$ROOT"
@@ -38,5 +39,10 @@ case $MODE in
       PYTHONPATH=. python ../scripts/vifood54/weak/phrase_pseudo_box.py infer --set $S \
         --phrases "$PH/phrases_$S.jsonl" --out "$OUT/teacher_$S.jsonl"
     done ;;
-  *) echo "MODE: ckpt | infer"; exit 1 ;;
+  select)
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
+    P=scripts/vifood54/weak/phrase_pseudo_box.py
+    python3 $P select-d2 --teacher "$OUT/teacher_D2.jsonl" --phrases "$PH/phrases_final_D2.jsonl" --out "$OUT/pseudo_D2.jsonl"
+    python3 $P match-d1 --teacher "$OUT/teacher_D1.jsonl" --phrases "$PH/phrases_final_D1.jsonl" --out "$OUT/d1_phrase_gt.jsonl" ;;
+  *) echo "MODE: ckpt | infer | select"; exit 1 ;;
 esac
