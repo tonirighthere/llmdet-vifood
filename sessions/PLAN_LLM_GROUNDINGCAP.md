@@ -224,3 +224,10 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 
 - **P/R của pseudo-box**: tính cùng lớp, IoU ≥ 0,5, theo `match_stats` của `make_pseudo_boxes.py`; so với mốc OV-S1P gốc (0,619 / 0,606).
 - Ảnh đưa vào teacher và vào đánh giá phải **đã xoay theo EXIF**, giống ảnh trong gói gán box.
+- **Nhóm duyệt tay** (ghi 16/12, TRƯỚC khi có kết quả VLM vòng 2; vòng 2 thu được ~8.100 ảnh, quá nhiều để duyệt hết):
+  - Chỉ ảnh VLM keep/check.
+  - **≤ 3 ảnh mỗi trang nguồn**, vì ảnh cùng một bài công thức thường là cùng một mẻ món, gần trùng về nội dung.
+  - Lấy vòng tròn qua các trang nguồn, keep trước check, thứ tự tất định.
+  - **Tối đa 260 ảnh/món** (dự trù 200 sau duyệt, với độ chính xác VLM keep khoảng 80%).
+  - Ảnh VLM reject và ảnh vượt giới hạn không được duyệt, cũng không được nhận vào D2. Ghi vào hạn chế: tỉ lệ VLM loại nhầm đo ở vòng 1 là 1–2 ca/món.
+  - Món nào còn dưới 200 ảnh sau duyệt thì nâng `CAP` cho riêng món đó và duyệt thêm phần mới.

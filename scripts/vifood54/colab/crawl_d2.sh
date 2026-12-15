@@ -6,7 +6,7 @@
 #   bash scripts/vifood54/colab/crawl_d2.sh fetch    # tải ảnh (auto_urls.txt + urls.txt), ghi nguồn + giấy phép
 #   bash scripts/vifood54/colab/crawl_d2.sh clean    # lọc hỏng/nhỏ/xám + trùng ViFood-54 + trùng nội bộ
 #   bash scripts/vifood54/colab/crawl_d2.sh screen   # GPU (L4/A100): Qwen3-VL-8B sàng lọc -> trang duyệt review_*.html
-#   bash scripts/vifood54/colab/crawl_d2.sh review   # chỉ sinh lại trang duyệt
+#   bash scripts/vifood54/colab/crawl_d2.sh review   # chỉ sinh lại trang duyệt (CAP=260 ảnh/món, PER_PAGE=3 ảnh/trang nguồn)
 #   bash scripts/vifood54/colab/crawl_d2.sh apply    # chốt D2 từ quyết định duyệt tay -> d2_final.jsonl, GATE_G41_final.md
 #   bash scripts/vifood54/colab/crawl_d2.sh annot-export            # gói 100 ảnh gán box (sau apply)
 #   COCO=<file> bash scripts/vifood54/colab/crawl_d2.sh annot-import  # nhập file COCO từ CVAT/Label Studio
@@ -60,8 +60,8 @@ case $MODE in
     [ -f "$D2/manifest.jsonl" ] || { echo "!! chạy clean trước"; exit 1; }
     ALLOW_8B=1 MODEL=${MODEL:-Qwen/Qwen3-VL-8B-Instruct} bash scripts/vifood54/colab/caption_qwen.sh serve
     python3 $C/vlm_screen.py --manifest "$D2/manifest.jsonl" --out "$D2/screen.jsonl" --workers "${WORKERS:-24}"
-    python3 $C/make_review.py --d2 "$D2" ;;
-  review)  link_dirs; python3 $C/make_review.py --d2 "$D2" ;;
+    python3 $C/make_review.py --d2 "$D2" --cap "${CAP:-260}" --per-page "${PER_PAGE:-3}" ;;
+  review)  link_dirs; python3 $C/make_review.py --d2 "$D2" --cap "${CAP:-260}" --per-page "${PER_PAGE:-3}" ;;
   apply)   link_dirs; mkdir -p "$D2/review/decisions"; python3 $C/apply_review.py --d2 "$D2" ;;
   annot-export) link_dirs; python3 $C/annot100.py export --d2 "$D2" ;;
   annot-import) link_dirs; python3 $C/annot100.py import --d2 "$D2" --coco "${COCO:?đặt COCO=<file COCO>}" ;;

@@ -84,7 +84,7 @@ def main() -> None:
         vlm_keep = int(vlm != 'reject')
         if key in dec.get(cls, {}):
             keep = dec[cls][key]
-        elif cls in dec:  # ảnh mới thêm sau lần xuất cuối: chưa ai xem -> không tự nhận
+        elif cls in dec:  # ngoài nhóm duyệt (VLM reject, vượt --cap) hoặc ảnh mới: chưa ai xem -> không nhận
             stat[cls]['chưa duyệt (ảnh mới)'] += 1
             continue
         else:
@@ -105,7 +105,7 @@ def main() -> None:
     lines = ['# Cổng G4.1 (sau duyệt tay) — D2 cuối', '', f'Cổng ghi trước (Q8): ≥ {GATE} ảnh/lớp. '
              'Nguồn quyết định: người duyệt (VLM chỉ gợi ý).', '',
              '| Lớp | người duyệt | sau lọc tự động | VLM keep/check/reject | giữ | khớp VLM–người | VLM giữ→người loại | '
-             'VLM loại→người giữ | chưa duyệt | cổng |', '|' + '---|' * 10]
+             'VLM loại→người giữ | ngoài nhóm duyệt | cổng |', '|' + '---|' * 10]
     for c, (vi, _) in NOVEL.items():
         s = stat[c]
         n = max(s['tổng'], 1)

@@ -105,10 +105,40 @@ draw();
 </script></body></html>"""
 
 
+def page_of(r: dict[str, Any]) -> str:
+    """nhóm nguồn: trang chứa ảnh (ảnh cùng một bài công thức thường là cùng một mẻ món)."""
+    for x in (r.get('note') or '').split(';'):
+        if x.startswith('page='):
+            return x[5:]
+    return r.get('src_url') or r['filename']
+
+
+def select_pool(items: list[dict[str, Any]], rows_by_key: dict[str, dict[str, Any]], cap: int, per_page: int
+                ) -> list[dict[str, Any]]:
+    """Nhóm cần người duyệt: chỉ ảnh VLM keep/check; tối đa per_page ảnh mỗi trang nguồn (đa dạng); lấy vòng tròn qua
+    các trang (keep trước check), tất định theo tên; tối đa cap ảnh. Ảnh VLM reject không vào nhóm duyệt."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for it in sorted(items, key=lambda x: (ORDER.get(x['verdict'], 1), x['key'])):
+        if it['verdict'] == 'reject':
+            continue
+        g = groups.setdefault(page_of(rows_by_key[it['key']]), [])
+        if len(g) < per_page:
+            g.append(it)
+    pool: list[dict[str, Any]] = []
+    for rank in range(per_page):
+        for verdict in ('keep', 'check'):
+            for g in sorted(groups):
+                if len(groups[g]) > rank and groups[g][rank]['verdict'] == verdict and len(pool) < cap:
+                    pool.append(groups[g][rank])
+    return pool
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     ap.add_argument('--screen', default='', help='mặc định <d2>/screen.jsonl')
+    ap.add_argument('--cap', type=int, default=0, help='số ảnh tối đa mỗi món đưa vào trang duyệt (0 = tất cả)')
+    ap.add_argument('--per-page', type=int, default=3, help='với --cap: tối đa ảnh mỗi trang nguồn')
     a = ap.parse_args()
     d2 = os.path.abspath(a.d2)
     with open(os.path.join(d2, 'manifest.jsonl'), encoding='utf-8') as f:
@@ -130,10 +160,16 @@ def main() -> None:
                 continue
             s = scr.get(r['filename'], {'verdict': 'check', 'why': ['chưa sàng lọc'], 'choice': '?', 'evidence': []})
             lic = next((x.split('=', 1)[1] for x in (r.get('note') or '').split(';') if x.startswith('license=')), '')
-            items.append({'key': item_key(r['filename']), 'thumb': thumb(os.path.join(ROOT, r['filename'])),
+            items.append({'key': item_key(r['filename']), 'path': os.path.join(ROOT, r['filename']),
                           'verdict': s['verdict'], 'why': s.get('why', []), 'choice': s.get('choice', ''),
                           'evidence': s.get('evidence', []), 'site': r.get('site', ''), 'license': lic})
+        n_all = len(items)
+        if a.cap:
+            by_key = {item_key(r['filename']): r for r in rows if r['class_dir'] == cls}
+            items = select_pool(items, by_key, a.cap, a.per_page)
         items.sort(key=lambda x: (ORDER.get(x['verdict'], 1), x['key']))
+        for it in items:
+            it['thumb'] = thumb(it.pop('path'))
         d = DISHES[cls]
         page = (PAGE.replace('__TITLE__', f'{NOVEL[cls][0]} — {d.name}')
                 .replace('__LOOK__', d.look).replace('__CONF__', '; '.join(f'{n} ({lk})' for n, lk in d.confusables))
@@ -143,7 +179,7 @@ def main() -> None:
         with open(path, 'w', encoding='utf-8') as f:
             f.write(page)
         v = {k: sum(i['verdict'] == k for i in items) for k in ORDER}
-        print(f'{cls:9s} {len(items):4d} ảnh · VLM {v} -> {path} ({os.path.getsize(path) / 2**20:.1f} MB)')
+        print(f'{cls:9s} duyệt {len(items):4d}/{n_all} ảnh · VLM {v} -> {path} ({os.path.getsize(path) / 2**20:.1f} MB)')
 
 
 if __name__ == '__main__':
