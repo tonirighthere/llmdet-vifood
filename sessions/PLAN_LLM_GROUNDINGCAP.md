@@ -385,3 +385,19 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
    - Thành viên gán box như trước. Kết quả v3 trên tập giữ riêng chỉ được đo **một lần**, sau khi v3 đã chốt.
    - Báo cáo ghi đủ: v1, v2, v3 trên dev, và v3 trên tập giữ riêng.
 5. **Nếu v3 vẫn trượt trên tập giữ riêng:** dùng pseudo-box v3 nhưng ghi rõ chất lượng đo được, rồi bàn lại trước khi train (không thử thêm biến thể).
+
+**Kết quả v3 trên tập dev (82 ảnh, 17/12/2026):**
+- Tổng: P = 0,803 [0,707; 0,876], R = 0,481 [0,375; 0,603] → **trên dev chưa đạt cổng** (R thiếu 0,019; CI có chứa 0,5).
+- Giữ lại 1.256 ảnh, 2.341 box món đích. bánh giò 117 và quẩy 119 dưới ngưỡng cổng nên áp mức nới ≥ 2 box/ảnh.
+
+| Lớp | P (v2 → v3) | R (v2 → v3) | Ghi chú |
+|---|---|---|---|
+| cao_lau | 0,12 → 0,71 | 0,27 → 0,91 | H1 được xác nhận |
+| com_tam | 0 → 0,76 | 0 → 0,72 | H1 được xác nhận |
+| oc | 0,33 → 0,64 | 0,15 → 0,27 | |
+| sup_cua | 1,00 → 0,90 | 1,00 → 0,90 | giảm nhẹ |
+| 4 món từng chiếc | không đổi | không đổi | đúng như thiết kế |
+
+- R thấp còn lại nằm ở bánh giò (10 box đích so với 40 box GT) và ốc (11 so với 26): ảnh có nhiều chiếc/đĩa, teacher chỉ bắt được một phần. Ghi vào phần hạn chế; không mở biến thể mới.
+- Theo mục 9.10, v3 là phiên bản **CHỐT**. Cổng chính thức xét trên tập giữ riêng, đo một lần duy nhất.
+- Lần chạy nhầm `GT=holdout` trước khi có nhãn không đo gì (chưa có file GT), nên tập giữ riêng vẫn còn nguyên.

@@ -308,7 +308,7 @@ def eval_pr(a: argparse.Namespace, pred_of: dict[str, dict]) -> list[str]:
     """P/R box món đích trên ảnh gán tay còn trong D2 cuối (in_final), TRƯỚC lọc ≥3 box; CI bootstrap theo ảnh."""
     gt_p = a.gt or os.path.join(os.path.abspath(a.d2), 'box_annot_100.jsonl')
     if not os.path.exists(gt_p):
-        return ['(chưa có box_annot_100.jsonl -> chưa đo P/R)']
+        return [f'(chưa có {os.path.basename(gt_p)} -> chưa đo P/R)']
     per_img = []  # (lớp, tp, n_pred, covered, n_gt)
     for g in jl(gt_p):
         if g.get('in_final') is False or g['filename'] not in pred_of:
