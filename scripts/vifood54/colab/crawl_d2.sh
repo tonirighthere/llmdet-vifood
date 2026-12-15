@@ -2,6 +2,7 @@
 # G4.1 bán tự động trên Colab (runtime RIÊNG, không chạy setup_colab.sh). Ảnh thô và kết quả nằm trên Drive:
 #   $VDRIVE/crawl_raw  (ảnh tải về + sources.csv + urls.txt người dán)   $VDRIVE/crawl_d2  (ảnh sạch, VLM, trang duyệt)
 #   bash scripts/vifood54/colab/crawl_d2.sh collect  # CPU đủ: Openverse + Wikimedia Commons -> auto_urls.txt
+#   bash scripts/vifood54/colab/crawl_d2.sh pages    # CPU đủ: trang món ăn (Điện máy XANH, Foody, Cookpad + pages*.txt người dán)
 #   bash scripts/vifood54/colab/crawl_d2.sh fetch    # tải ảnh (auto_urls.txt + urls.txt), ghi nguồn + giấy phép
 #   bash scripts/vifood54/colab/crawl_d2.sh clean    # lọc hỏng/nhỏ/xám + trùng ViFood-54 + trùng nội bộ
 #   bash scripts/vifood54/colab/crawl_d2.sh screen   # GPU (L4/A100): Qwen3-VL-8B sàng lọc -> trang duyệt review_*.html
@@ -49,6 +50,7 @@ ensure_vifood() {  # clean_crawl cần đủ 3.956 ảnh train+val+test để ch
 
 case $MODE in
   collect) link_dirs; python3 $C/auto_collect.py --raw crawl_raw ;;
+  pages)   link_dirs; python3 $C/page_crawl.py --raw crawl_raw ;;
   fetch)   link_dirs; python3 $C/fetch_urls.py --raw crawl_raw --workers "${WORKERS:-8}" ;;
   clean)   link_dirs; ensure_vifood; python3 $C/clean_crawl.py --raw crawl_raw --out "$D2" --overwrite ;;
   screen)
@@ -76,5 +78,5 @@ for c in cls:
     print(f'{c:10s} {n:8d} {man[c]:8d} {scr[c]:7d} {dec[c]:10d} {fin[c]:8d}')
 PY
     ;;
-  *) echo "MODE: collect | fetch | clean | screen | review | apply | status"; exit 1 ;;
+  *) echo "MODE: collect | pages | fetch | clean | screen | review | apply | status"; exit 1 ;;
 esac

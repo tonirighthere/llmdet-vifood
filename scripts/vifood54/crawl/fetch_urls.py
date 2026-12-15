@@ -46,8 +46,9 @@ def read_sources(path: str) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def fetch(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
+def fetch(url: str, timeout: int = 20, referer: str = '') -> bytes:
+    h = {'User-Agent': UA, **({'Referer': referer} if referer else {})}  # nhiều CDN chặn ảnh không có Referer
+    req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - URL do người dùng chọn
         data = r.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -68,10 +69,10 @@ def load_meta(raw: str) -> dict[str, dict]:
         return {(d := json.loads(ln))['url']: d for ln in f if ln.strip()}
 
 
-def download(url: str) -> tuple[str, bytes | str]:
+def download(url: str, page: str = '') -> tuple[str, bytes | str]:
     """-> (định dạng, bytes) hoặc ('', thông báo lỗi). Chạy trong luồng phụ: không ghi file."""
     try:
-        data = fetch(url)
+        data = fetch(url, referer=page)
         with Image.open(io.BytesIO(data)) as im:
             fmt = im.format
             im.verify()
@@ -95,8 +96,12 @@ def main() -> None:
     total = 0
     for cls in ([a.cls] if a.cls else sorted(NOVEL)):
         cdir = os.path.join(raw, cls)
+        if not os.path.isdir(cdir):
+            continue
         todo: list[tuple[str, str]] = []
-        for name in ('urls.txt', 'auto_urls.txt'):  # urls.txt (người chọn) trước
+        # urls*.txt (người dán; Drive đổi tên file tải lên trùng thành "urls (1).txt") trước, rồi auto_urls.txt
+        names = sorted(f for f in os.listdir(cdir) if f.lower().startswith('urls') and f.lower().endswith('.txt'))
+        for name in names + ['auto_urls.txt']:
             ufile = os.path.join(cdir, name)
             if not os.path.exists(ufile):
                 continue
@@ -113,7 +118,7 @@ def main() -> None:
         for k in range(0, len(todo), 64):  # theo khối: giữ RAM thấp, ghi sources.csv dần (đứt giữa chừng không mất)
             chunk = todo[k:k + 64]
             with ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
-                results = list(ex.map(lambda t: download(t[0]), chunk))
+                results = list(ex.map(lambda t: download(t[0], t[1]), chunk))
             rows: list[dict[str, str]] = []
             for (img_url, page), (fmt, data) in zip(chunk, results):
                 if not fmt:

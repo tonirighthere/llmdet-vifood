@@ -203,3 +203,8 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
    - Nếu vẫn thiếu thì thu thêm ảnh.
    - Vì vậy mục tiêu thu là **≥ 200 ảnh giữ/lớp** sau duyệt tay.
 7. D2 caption bằng cùng mô hình và biến thể B (mục 9.3): `caption_qwen.sh d2`, đọc `crawl_d2/d2_final.jsonl` (trường `labels` = nhãn mức ảnh từ thư mục thu ảnh = giám sát yếu mức ảnh).
+8. **Bổ sung 16/12** (sau vòng 1: nguồn mở chỉ cho 4–121 ảnh dùng được mỗi món): thêm `page_crawl.py`.
+   - Lấy ảnh từ trang tìm kiếm của Điện máy XANH Vào bếp, Foody, Cookpad, và từ mọi trang người dán vào `pages*.txt`.
+   - Đi tiếp 1 tầng sang bài cùng tên miền có tên món trong đường dẫn.
+   - Tôn trọng robots.txt, ≥ 1 s/tên miền.
+   - Ảnh rác (quảng cáo, nguyên liệu, dụng cụ) do clean + VLM + người lọc. Quy tắc 1–7 giữ nguyên.

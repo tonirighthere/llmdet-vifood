@@ -131,8 +131,10 @@ def search_commons(q: str, limit: int, sleep: float) -> Iterator[dict[str, Any]]
 
 def known_urls(raw: str, cls: str) -> set[str]:
     seen: set[str] = set()
-    for name in ('urls.txt', 'auto_urls.txt'):
-        p = os.path.join(raw, cls, name)
+    cdir = os.path.join(raw, cls)
+    names = [f for f in os.listdir(cdir) if f.lower().endswith('.txt')] if os.path.isdir(cdir) else []
+    for name in names:
+        p = os.path.join(cdir, name)
         if os.path.exists(p):
             with open(p, encoding='utf-8-sig') as f:
                 seen |= {ln.split()[0] for ln in f if ln.strip() and not ln.lstrip().startswith('#')}

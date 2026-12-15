@@ -13,11 +13,12 @@ Quyết định và lý do: `sessions/PLAN_LLM_GROUNDINGCAP.md`, mục 9.4.
 |---|---|---|---|
 | 0. Mount Drive + vào repo | Trường | dùng lại ô 1 của notebook caption (mount, `git pull`, `%cd` repo) | 2 phút |
 | 1. Thu URL nguồn mở | máy | `!bash scripts/vifood54/colab/crawl_d2.sh collect` | 10–40 phút (Openverse ẩn danh chậm) |
+| 1b. Lấy ảnh từ trang món ăn | máy | `!bash scripts/vifood54/colab/crawl_d2.sh pages` — trang tìm kiếm Điện máy XANH/Foody/Cookpad cài sẵn + mọi link trang dán vào `crawl_raw/<lớp>/pages*.txt` (Pinterest/Tripadvisor dựng bằng JS thường ra 0 ảnh: dùng tiện ích chép URL ảnh → `urls*.txt`) | 20–60 phút |
 | 2. Tải ảnh | máy | `!bash scripts/vifood54/colab/crawl_d2.sh fetch` | 10–20 phút |
 | 3. Lọc tự động | máy | `!bash scripts/vifood54/colab/crawl_d2.sh clean` | 5–10 phút |
 | 4. VLM sàng lọc + trang duyệt | máy (GPU) | `!bash scripts/vifood54/colab/crawl_d2.sh screen` | cài vLLM ~5 phút + ~1 s/ảnh |
 | 5. Xem số lượng | ai cũng được | `!bash scripts/vifood54/colab/crawl_d2.sh status` | — |
-| 6. Dán thêm URL cho món thiếu | Trường + thành viên | tạo `MyDrive/vifood/crawl_raw/<lớp>/urls.txt` (mỗi dòng: `URL_ảnh URL_trang`), rồi chạy lại bước 2 → 3 → 4 | tùy món |
+| 6. Dán thêm URL cho món thiếu | Trường + thành viên | tải lên `MyDrive/vifood/crawl_raw/<lớp>/` các file `urls*.txt` (vd. `urls_truong.txt`; mỗi dòng: `URL_ảnh URL_trang`; được dán thừa ảnh rác — VLM + người lọc sau), rồi chạy lại bước 2 → 3 → 4 | tùy món |
 | 7. Duyệt | Trường + thành viên | tải `MyDrive/vifood/crawl_d2/review/review_<lớp>.html` về máy, mở bằng Chrome/Edge (xem bên dưới) | ~1 giờ/2 người |
 | 8. Chốt D2 | Trường | đưa các file `review_<lớp>__<tên>.json` vào `MyDrive/vifood/crawl_d2/review/decisions/`, rồi `!bash scripts/vifood54/colab/crawl_d2.sh apply` | 1 phút |
 | 9. Caption D2 | máy (GPU) | `!ALLOW_8B=1 MODEL=Qwen/Qwen3-VL-8B-Instruct bash scripts/vifood54/colab/caption_qwen.sh d2` | ~0,5–1 s/ảnh |
