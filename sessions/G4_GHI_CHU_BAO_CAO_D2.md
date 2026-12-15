@@ -72,3 +72,23 @@ Số liệu thu:
 - [ ] P/R pseudo-box (tổng + theo món, CI 95%); số ảnh bị bỏ vì có dưới 3 box; món nào phải nới xuống ≥ 2 box (plan 9.4 điểm 6).
 - [ ] Thống kê caption D2 (`D2_REPORT_B.md`).
 - [ ] MD5 của file pseudo-box và annotations E2 (khóa trước khi train).
+
+## 6. Kết quả cổng cuối G4.1 (16/12, `GATE_G41_final.md`)
+
+| Món | Người duyệt | Nhóm duyệt | VLM keep/check/reject | **Giữ** | Khớp VLM–người | VLM giữ → người loại | VLM loại → người giữ |
+|---|---|---|---|---|---|---|---|
+| bánh giò | Trường | 260 | 105/30/125 | **120** | 86% | 26 | 11 |
+| bánh pía | Trường | 260 | 90/32/138 | **150** | 84% | 7 | 35 |
+| cao lầu | Trường | 260 | 181/27/52 | **198** | 94% | 13 | 3 |
+| cơm tấm | Trường | 260 | 260/0/0 | **235** | 90% | 25 | 0 |
+| nem chua | Tuấn | 260 | 152/25/83 | **138** | 85% | 39 | 0 |
+| súp cua | Tuấn | 260 | 189/21/50 | **148** | 60% | 83 | 21 |
+| ốc | Tuấn | 260 | 260/0/0 | **202** | 78% | 58 | 0 |
+| quẩy | Tuấn | 220 | 190/11/19 | **120** | 60% | 84 | 3 |
+
+- **Tổng D2 = 1.311 ảnh.** Cả 8 món đạt cổng ≥ 120.
+- Khớp VLM–người toàn bộ: 80,0%. Số ảnh hai người duyệt bất đồng (người duyệt và người gán box): 12.
+- Bánh giò và quẩy **đúng bằng 120**. Nếu lọc "≥ 3 box" ở p4h làm một trong hai món tụt dưới 120 thì nới thành ≥ 2 box cho riêng món đó (plan 9.4 điểm 6).
+- Ảnh soft được người cứu lại: 73 ảnh, chủ yếu bánh pía (35), súp cua (21), bánh giò (11). Đây là bằng chứng cho thấy đưa nhóm soft vào duyệt là cần thiết.
+- Súp cua và quẩy có tỉ lệ khớp thấp (60%): VLM giữ nhiều ảnh sai (83 và 84 ảnh), người duyệt phải loại.
+- Ảnh đo P/R còn trong D2 cuối: **82/87**. Mẫu bổ sung (topup): chưa làm.

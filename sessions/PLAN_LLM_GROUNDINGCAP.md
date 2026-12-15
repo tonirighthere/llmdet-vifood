@@ -247,3 +247,19 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - Không gán box món đích lên ảnh sai món để "đủ 120/120". P/R là tỉ lệ, nên thêm ảnh chỉ làm hẹp khoảng tin cậy.
   - Cách hợp lệ duy nhất để thêm ảnh đo: rút từ **D2 cuối**, seed 1, đủ khoảng 15 ảnh/món.
   - P/R báo cáo kèm CI bootstrap theo ảnh. Chi tiết và lập luận ở `sessions/G4_GHI_CHU_BAO_CAO_D2.md`.
+
+### 9.6. p4g — tách cụm + Gemma kiểm chứng (16/12/2026, ghi TRƯỚC khi chạy)
+
+1. **Tách cụm (CPU)** từ caption D1 (`train_B.jsonl`) và D2 (`d2_B.jsonl`):
+   - Nguồn cụm theo thứ tự ưu tiên: `dishes[].phrase` (dish) → `dishes[].components` (component) → cụm danh từ spaCy trong câu caption (chunk).
+   - Chuẩn hóa: chữ thường, bỏ mạo từ, tối đa 8 từ; bỏ cụm mơ hồ ("food", "background"…) và cụm có từ suy đoán hay cảm nhận.
+   - Tối đa **10 cụm/ảnh**.
+2. **Kiểm chứng**:
+   - Mô hình: **Gemma-4-12B** (khác dòng Qwen đã sinh caption).
+   - Đổi so với bản trước: **chạy trên L4 với lượng tử FP8 khi tải**, không chờ A100. Trên GPU ≥ 40 GB thì chạy BF16.
+   - Hỏi từng cụm, xem cả ảnh: `Is this visible in the image (fully or partly): "<cụm>"? Answer yes or no.` Điểm = P(yes) từ logprob của token đầu.
+   - **Ngưỡng 0,5, cố định, không dò.**
+   - Cụm bị bác bị bỏ khỏi prompt teacher, grounding text và region caption. Câu caption chứa nguyên văn cụm bị bác cũng bị bỏ.
+3. **Cổng** (mục 3): tỉ lệ cụm bị bác ≤ 10%, báo theo từng tập và từng loại cụm.
+   - Nếu vượt cổng: soát tay 50 cụm bị bác để xem Gemma bác đúng hay sai, rồi ghi vào báo cáo.
+   - Không đổi ngưỡng sau khi đã thấy kết quả.

@@ -87,6 +87,7 @@ case $MODE in
   report)
     pick_out
     python3 $P report --inputs "$OUT"/pilot_*.jsonl --md "$OUT/PILOT_REPORT.md" ;;
+  data) ensure_data ;;                  # chỉ chuẩn bị ảnh train D1 (verify_phrases.sh dùng)
   serve) ensure_vllm; ensure_server ;;  # chỉ dựng server (crawl_d2.sh screen dùng)
   d2)  # caption ảnh D2 đã duyệt (crawl_d2/d2_final.jsonl), CÙNG mô hình + biến thể với D1 (mục 9.2, 9.3)
     : "${VARIANT:=B}"
@@ -97,5 +98,5 @@ case $MODE in
       --out "$OUT/d2_$VARIANT.jsonl" --workers "${WORKERS:-32}"
     python3 $P report --inputs "$OUT/d2_$VARIANT.jsonl" --md "$OUT/D2_REPORT_$VARIANT.md" ;;
   stop) stop_vllm 8000 ;;
-  *) echo "MODE: pilot | full | report | serve | d2 | stop"; exit 1 ;;
+  *) echo "MODE: pilot | full | report | data | serve | d2 | stop"; exit 1 ;;
 esac
