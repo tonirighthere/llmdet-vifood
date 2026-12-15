@@ -263,3 +263,27 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 3. **Cổng** (mục 3): tỉ lệ cụm bị bác ≤ 10%, báo theo từng tập và từng loại cụm.
    - Nếu vượt cổng: soát tay 50 cụm bị bác để xem Gemma bác đúng hay sai, rồi ghi vào báo cáo.
    - Không đổi ngưỡng sau khi đã thấy kết quả.
+
+### 9.7. Kết quả p4g và quy tắc soát cụm dish (16/12/2026, ghi TRƯỚC khi soát tay)
+
+- **Caption D2** (`D2_REPORT_B.md`): 1.311 ảnh; JSON hỏng 0%; TB 74 từ (49% đạt ≥ 75 từ); `dishes` dùng được 100%; gọi đúng tên GT 100%; "gọi sai tên" tự động 14% (pilot cho thấy phần lớn là món khác có thật trong ảnh).
+- **Gemma** (`VERIFY_REPORT.md`):
+
+  | Tập | Ảnh | Cụm | Bị bác | dish | component | chunk | Câu caption bị bỏ | Ảnh còn ≥ 1 cụm dish |
+  |---|---|---|---|---|---|---|---|---|
+  | D1 | 3.137 | 31.365 | 10,0% | 14,6% | 7,8% | 9,5% | 2.336 | 91,7% |
+  | D2 | 1.309 | 13.078 | 9,3% | 15,6% | 7,0% | 8,7% | 948 | 84,1% |
+
+  - Cổng tổng (≤ 10%): D2 đạt. D1 đúng sát ngưỡng; giá trị chính xác xem ở ô soát.
+- **Vấn đề:** cụm *dish* bị bác 15–16%, gần gấp đôi component/chunk.
+  - Giả thuyết: Gemma không biết tên món Việt có trong cụm (ví dụ "banh pia pastry"), nên trả lời "no" dù món có trong ảnh. Đây là bác **nhầm** do thiếu kiến thức, không phải do cụm bịa.
+  - Với D2, cụm dish là thứ duy nhất mang tên món đích. Mất cụm này thì ảnh không có pseudo-box gắn nhãn món, và bánh giò, quẩy (đang đúng 120 ảnh) có thể tụt dưới cổng.
+- **Soát tay (ghi trước):**
+  - Rút ngẫu nhiên, seed 0: **50 cụm dish bị bác của D2 + 50 cụm dish bị bác của D1**. Người soát chấm mỗi cụm "đúng với ảnh" hoặc "sai".
+- **Quy tắc quyết định (ghi trước khi soát):**
+  - Nếu **≥ 60% cụm dish bị bác thực ra đúng** (Gemma bác nhầm) ở một tập, thì **với cụm dish của tập đó, KHÔNG dùng quyết định của Gemma**:
+    - D2: cụm dish được giữ, vì tên món đã được người xác nhận ở bước duyệt và teacher còn lọc tiếp bằng điểm box;
+    - D1: cụm dish chỉ được giữ khi khớp box GT ở p4h (IoU ≥ 0,5). Việc khớp box GT đóng vai trò kiểm chứng.
+  - Cụm component/chunk vẫn theo Gemma, ngưỡng 0,5 không đổi.
+  - Nếu < 60%: giữ nguyên quyết định của Gemma cho mọi loại cụm.
+  - Ghi tỉ lệ bác nhầm đo được vào báo cáo trong cả hai trường hợp.
