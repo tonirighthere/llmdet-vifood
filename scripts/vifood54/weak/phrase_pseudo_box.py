@@ -55,6 +55,10 @@ def cmd_infer(a: argparse.Namespace) -> None:
     from PIL import Image, ImageOps
 
     rows = [json.loads(x) for x in open(a.phrases, encoding='utf-8') if x.strip()]
+    name_of: dict[str, str] = {}
+    if a.prepend_name:  # plan 9.9: thêm thực thể = tên lớp tiếng Anh (ngắn) ở đầu prompt
+        name_of = {r['filename']: r['labels'][0] for r in jl(a.prepend_name)}
+        rows = [r for r in rows if r['filename'] in name_of]
     done = {json.loads(x)['filename'] for x in open(a.out, encoding='utf-8') if x.strip()} if os.path.exists(a.out) else set()
     rows = [r for r in rows if r['filename'] not in done and r['phrases']][: a.limit or None]
     miss = [r['filename'] for r in rows if not os.path.exists(os.path.join(ROOT, r['filename']))]
@@ -74,6 +78,8 @@ def cmd_infer(a: argparse.Namespace) -> None:
     with open(a.out, 'a', encoding='utf-8') as f:
         for k, r in enumerate(rows, 1):
             phrases = [p['text'] for p in r['phrases']]
+            if name_of:
+                phrases = [name_of[r['filename']]] + [p for p in phrases if p != name_of[r['filename']]]
             text, tp = build_prompt(phrases)
             im = ImageOps.exif_transpose(Image.open(os.path.join(ROOT, r['filename']))).convert('RGB')
             bgr = np.ascontiguousarray(np.asarray(im)[:, :, ::-1])  # (H, W, 3) BGR như mmcv
@@ -88,7 +94,8 @@ def cmd_infer(a: argparse.Namespace) -> None:
             boxes = [[round(float(x), 1) for x in bb] + [round(float(sc), 4), int(li)]
                      for bb, sc, li in zip(b[keep], s[keep], l[keep])]
             f.write(json.dumps({'filename': r['filename'], 'width': im.width, 'height': im.height,
-                                'phrases': phrases, 'boxes': boxes}, ensure_ascii=False) + '\n')
+                                'phrases': phrases, 'name_idx': 0 if name_of else None, 'boxes': boxes},
+                               ensure_ascii=False) + '\n')
             if k % 200 == 0 or k == len(rows):
                 f.flush()
                 el = time.time() - t0
@@ -152,6 +159,35 @@ def kept_boxes(t: dict, allowed: set[str], kind: Optional[dict[str, str]] = None
     return bx[keep], sc[keep], [t['phrases'][rows[i][5]] for i in keep]
 
 
+# Tham số chọn box món đích = Params mặc định của make_pseudo_boxes.py (OV-S1P gốc: P 0,619 / R 0,606), KHÔNG dò lại.
+MIN_SCORE, MIN_TOP, ABS_THR, REL_THR, MAX_PER_IMG = 0.05, 0.10, 0.25, 0.6, 8
+
+
+def select_name(t: dict, allowed: set[str], kind: dict[str, str]
+                ) -> tuple[np.ndarray, np.ndarray, list[str], set[int]]:
+    """plan 9.9. Box món đích: box của thực thể tên lớp (điểm ≥ 0,05) -> NMS 0,5 -> cụm tốt nhất (≥ 0,10) + cụm thêm
+    ≥ max(0,25; 0,6 × tốt nhất), tối đa 8. Box cụm khác: như 9.8 (≥ 0,3, chỉ cụm còn sau p4g), bị box đích đè nếu trùng.
+    -> (boxes (K,4), scores (K,), nhãn cụm, chỉ số box đích)."""
+    nm = t['phrases'][t['name_idx']]
+    rows = [b for b in t['boxes'] if b[5] == t['name_idx'] and b[4] >= MIN_SCORE]
+    tb = np.array([r[:4] for r in rows], dtype=np.float64).reshape(-1, 4)   # (N,4)
+    ts = np.array([r[4] for r in rows])                                     # (N,)
+    sel: list[int] = []
+    if len(rows):
+        keep = nms_keep(tb, ts, NMS_IOU)          # đã xếp theo điểm giảm dần
+        if ts[keep[0]] >= MIN_TOP:
+            thr = max(ABS_THR, REL_THR * ts[keep[0]])
+            sel = [keep[0]] + [k for k in keep[1:] if ts[k] >= thr][: MAX_PER_IMG - 1]
+    ob, os_, op = kept_boxes(t, allowed - {nm}, kind)
+    if sel and len(op):  # box cụm khác trùng box đích -> bỏ (box đích ưu tiên)
+        ov = iou_matrix(ob, tb[sel]).max(1)
+        k2 = [i for i in range(len(op)) if ov[i] < NMS_IOU]
+        ob, os_, op = ob[k2], os_[k2], [op[i] for i in k2]
+    bx = np.concatenate([tb[sel], ob]) if sel else ob
+    sc = np.concatenate([ts[sel], os_]) if sel else os_
+    return bx, sc, [nm] * len(sel) + op, set(range(len(sel)))
+
+
 def match_stats(pred: list[np.ndarray], gt: list[np.ndarray]) -> tuple[int, int]:
     """ghép tham lam theo điểm (pred đã xếp giảm dần), IoU ≥ 0,5 — cùng lớp vì chỉ so món đích."""
     used, tp = set(), 0
@@ -180,6 +216,16 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
         allowed = {p['text'] for p in kept}
         kind = {p['text']: p['kind'] for p in kept}
         bx, sc, pp = kept_boxes(t, allowed, kind, name)
+        if t.get('name_idx') is not None:  # plan 9.9: món đích = thực thể tên lớp, chọn như OV-S1P gốc
+            bx, sc, pp, tgt = select_name(t, allowed, kind)
+            how = 'tên lớp' if tgt else 'không có'
+            stat[cls]['ảnh'] += 1
+            stat[cls][f'đích theo {how}'] += 1
+            boxes = [{'bbox': [round(float(x), 1) for x in bx[i]], 'score': round(float(sc[i]), 4), 'phrase': pp[i],
+                      'kind': 'name' if i in tgt else kind.get(pp[i], ''), 'target': i in tgt} for i in range(len(pp))]
+            out_rows.append({'filename': f, 'class_dir': cls, 'label': name, 'width': t['width'],
+                             'height': t['height'], 'n_box': len(boxes), 'has_target': bool(tgt), 'boxes': boxes})
+            continue
         # món đích: box của cụm dish có tên món (biến thể B dùng đúng tên); không có -> box cụm dish điểm cao nhất
         tgt = [i for i, p in enumerate(pp) if kind.get(p) == 'dish' and mentions(p, name)]
         how = 'tên món'
@@ -209,17 +255,18 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
     md5 = hashlib.md5(open(a.out, 'rb').read()).hexdigest()
     L = ['# Pseudo-box D2 (p4h)', '', f'Ngưỡng ghi trước: điểm ≥ {SCORE_THR}, NMS {NMS_IOU}, ≥ {MIN_BOX} box/ảnh '
          f'(nới ≥ {MIN_BOX_RELAX} cho lớp < {GATE} ảnh). MD5 `{os.path.basename(a.out)}`: `{md5}`', '',
-         '| Lớp | ảnh | đích theo tên món | đích theo dish điểm cao nhất | không có đích | ≥3 box | ≥2 box | ngưỡng dùng | **giữ** | cổng |',
-         '|' + '---|' * 10]
+         '| Lớp | ảnh | đích theo tên món | đích theo dish điểm cao nhất | đích theo tên lớp (9.9) | không có đích | ≥3 box | ≥2 box | '
+         'ngưỡng dùng | **giữ** | cổng |', '|' + '---|' * 11]
     for cls in sorted(stat):
         s_ = stat[cls]
         L.append(f"| {cls} | {s_['ảnh']} | {s_['đích theo tên món']} | {s_['đích theo dish điểm cao nhất']} | "
+                 f"{s_['đích theo tên lớp']} | "
                  f"{s_['đích theo không có']} | {s_['≥3 box']} | {s_['≥2 box']} | ≥{min_of.get(cls, MIN_BOX)} | "
                  f"**{s_['giữ']}** | {'ĐẠT' if s_['giữ'] >= GATE else 'THIẾU'} |")
     L.append(f'\nTổng giữ: **{len(final)}** ảnh, {sum(r["n_box"] for r in final)} box '
              f'({sum(sum(b["target"] for b in r["boxes"]) for r in final)} box món đích).')
     L += [''] + eval_pr(a, {r['filename']: r for r in out_rows})
-    rep = os.path.join(os.path.dirname(os.path.abspath(a.out)), 'PSEUDO_D2_REPORT.md')
+    rep = os.path.splitext(os.path.abspath(a.out))[0].replace('pseudo_', 'PSEUDO_') + '_REPORT.md'
     with open(rep, 'w', encoding='utf-8') as f:
         f.write('\n'.join(L) + '\n')
     print('\n'.join(L))
@@ -303,6 +350,7 @@ def main() -> None:
     i.add_argument('--ckpt', default='')
     i.add_argument('--keep-score', type=float, default=0.1, help='lưu box ≥ điểm này (ngưỡng chọn 0,3 áp sau)')
     i.add_argument('--limit', type=int, default=0)
+    i.add_argument('--prepend-name', default='', help='d2_final.jsonl: thêm tên lớp làm thực thể đầu prompt (plan 9.9)')
     sd = sub.add_parser('select-d2')
     sd.add_argument('--teacher', required=True)
     sd.add_argument('--phrases', required=True, help='phrases_final_D2.jsonl (sau Gemma + 9.7)')

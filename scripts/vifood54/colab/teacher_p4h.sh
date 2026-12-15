@@ -3,6 +3,7 @@
 #   bash scripts/vifood54/colab/teacher_p4h.sh ckpt     # tải trọng số MM-GDINO Swin-L (cache trên Drive)
 #   bash scripts/vifood54/colab/teacher_p4h.sh infer    # D2 rồi D1 -> $VDRIVE/pseudo_v1/teacher_D2/D1.jsonl (chạy lại tự nối tiếp)
 #   bash scripts/vifood54/colab/teacher_p4h.sh select   # CPU: pseudo_D2.jsonl + PSEUDO_D2_REPORT.md (P/R) + d1_phrase_gt.jsonl
+#   bash scripts/vifood54/colab/teacher_p4h.sh infer-v2 && ... select-v2   # plan 9.9 (thực thể tên lớp)
 set -euo pipefail
 MODE=${1:-infer}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd); cd "$ROOT"
@@ -44,5 +45,16 @@ case $MODE in
     P=scripts/vifood54/weak/phrase_pseudo_box.py
     python3 $P select-d2 --teacher "$OUT/teacher_D2.jsonl" --phrases "$PH/phrases_final_D2.jsonl" --out "$OUT/pseudo_D2.jsonl"
     python3 $P match-d1 --teacher "$OUT/teacher_D1.jsonl" --phrases "$PH/phrases_final_D1.jsonl" --out "$OUT/d1_phrase_gt.jsonl" ;;
-  *) echo "MODE: ckpt | infer | select"; exit 1 ;;
+  infer-v2)  # plan 9.9: thêm thực thể tên lớp vào prompt D2
+    ckpt
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
+    cd llmdet_vietnamese_food
+    PYTHONPATH=. python ../scripts/vifood54/weak/phrase_pseudo_box.py infer --set D2 \
+      --phrases "$PH/phrases_final_D2.jsonl" --prepend-name ../grounding_data/vifood54/crawl_d2/d2_final.jsonl \
+      --out "$OUT/teacher_D2_v2.jsonl" ;;
+  select-v2)
+    bash scripts/vifood54/colab/crawl_d2.sh status > /dev/null
+    python3 scripts/vifood54/weak/phrase_pseudo_box.py select-d2 --teacher "$OUT/teacher_D2_v2.jsonl" \
+      --phrases "$PH/phrases_final_D2.jsonl" --out "$OUT/pseudo_D2_v2.jsonl" ;;
+  *) echo "MODE: ckpt | infer | select | infer-v2 | select-v2"; exit 1 ;;
 esac

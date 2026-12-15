@@ -314,3 +314,32 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
    - Box món đích so với box GT cùng lớp, IoU ≥ 0,5; ghép tham lam theo điểm.
    - CI bootstrap theo ảnh, 1.000 lần, seed 0. Cổng P ≥ 0,6 và R ≥ 0,5.
 6. **D1 (R1):** box teacher của từng cụm khớp box GT có IoU lớn nhất (≥ 0,5) thì thành region caption của box GT đó. Cụm dish `need_gt` chỉ được nhận khi khớp.
+
+### 9.9. Kết quả p4h lần 1 (9.8) và phương án v2 (17/12/2026, ghi TRƯỚC khi chạy v2)
+
+**Kết quả lần 1** (`PSEUDO_D2_REPORT.md`, MD5 trong báo cáo):
+
+- **P = 0,705** [0,543; 0,832] — đạt.
+- **R = 0,237** [0,162; 0,319] — **TRƯỢT** cổng R ≥ 0,5.
+- Cao lầu, cơm tấm, ốc có P = R = 0.
+- Món đích nhận ra theo cụm có tên món: ốc 1/201, cơm tấm 25/235, cao lầu 64/197.
+- Ảnh "không có đích": ốc 186, cơm tấm 137, cao lầu 125.
+- Sau lọc ≥ 2–3 box chỉ còn 627 ảnh, **cả 8 món đều dưới 120**.
+- D1: cụm dish khớp box GT 38,9% (3.247/8.349).
+
+**Nguyên nhân (kiểm trong code mmdet):**
+- Điểm của một thực thể trong Grounding DINO là **trung bình điểm các token** của cụm (`grounding_dino_head.py`, `.mean(-1)`). Cụm dish dài (6–8 token, ví dụ "plate of broken rice with grilled pork chop") có các token như "of", "with" kéo điểm trung bình xuống dưới 0,3.
+- Thêm vào đó, tên món đích có khi không xuất hiện nguyên văn trong cụm (ví dụ "sea snails" so với "plate of snails").
+- Hệ quả: box món đích bị lọc mất. Recall thấp là do **cách đặt prompt**, chưa chắc teacher kém.
+
+**Phương án v2 (thay quy tắc 9.8 điểm 3, các điểm khác giữ nguyên):**
+1. Prompt D2 có thêm thực thể đầu tiên là **tên lớp tiếng Anh, ngắn** (ví dụ "sea snails", "broken rice"), lấy từ nhãn mức ảnh đã được người duyệt. Theo sau là các cụm đã qua p4g. Chạy lại teacher cho D2 (khoảng 20 phút trên A100).
+2. Box món đích = box của thực thể tên lớp, chọn **đúng như OV-S1P gốc** với tham số mặc định của `make_pseudo_boxes.py`, **không dò lại**:
+   - điểm ≥ 0,05, rồi NMS 0,5;
+   - cụm tốt nhất phải ≥ 0,10, nếu không thì ảnh không có đích;
+   - cụm thêm phải ≥ max(0,25; 0,6 × điểm tốt nhất), tối đa 8 box (để bắt nhiều chiếc cùng món).
+3. Box của các cụm khác: như 9.8 (≥ 0,3, NMS). Box nào trùng box món đích (IoU ≥ 0,5) thì bỏ.
+4. Lọc ≥ 3 box (nới ≥ 2) và cổng P ≥ 0,6, R ≥ 0,5: không đổi.
+5. **Minh bạch:** tập 82 ảnh gán tay đã được dùng để đánh giá v1. Báo cáo sẽ ghi **cả v1 và v2**.
+   - v2 không có tham số nào được dò trên 82 ảnh này: tham số lấy nguyên từ OV-S1P gốc, và v2 được chốt từ phân tích cơ chế tính điểm, không từ việc thử nhiều lần.
+   - Nếu v2 vẫn trượt: dừng lại, phân tích (soát ảnh), rồi mới chọn phương án dự phòng. Không thử tiếp nhiều biến thể trên cùng tập đo.
