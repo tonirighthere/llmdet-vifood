@@ -234,3 +234,7 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - Bổ sung (16/12, sau khi có số đếm VLM vòng 2 nhưng TRƯỚC khi duyệt): nhóm duyệt thêm loại **"soft"** = ảnh VLM loại **chỉ** vì chọn một món dễ nhầm (ảnh thật, không chữ lớn, chất lượng được). Lý do: vòng 1 có ca bánh giò bóc lá bị VLM gọi là bánh chưng.
     - Thứ tự ưu tiên: keep → check → soft. Ảnh soft mặc định ở trạng thái Loại; người duyệt phải chủ động chọn Giữ.
     - Số ảnh soft được người giữ lại ghi ở cột "VLM loại → người giữ".
+- **Gán box song song với duyệt (16/12, để thành viên làm sớm):**
+  - Rút **15 ảnh/món = 120 ảnh**, seed 0, từ nhóm duyệt vòng 2, chỉ lấy ảnh VLM keep/check (`PER_CLASS=15 crawl_d2.sh annot-export`).
+  - Sau `apply`, ảnh bị người duyệt loại sẽ bị bỏ khỏi phép đo P/R (trường `in_final`). Dự kiến còn khoảng 100 ảnh.
+  - Hạn chế: ảnh thu ở vòng 3 (bổ sung bánh pía, bánh giò, cao lầu, quẩy) không được rút vào mẫu này. Ghi vào báo cáo.

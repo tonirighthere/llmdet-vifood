@@ -35,12 +35,40 @@ def flat_name(filename: str) -> str:
     return f'{p[-2]}__{os.path.splitext(p[-1])[0]}.jpg'
 
 
+def pool_sample(d2: str, per_class: int, seed: int, cap: int, per_page: int) -> list[str]:
+    """Gán box TRƯỚC khi duyệt xong (plan 9.5): rút ngẫu nhiên (seed cố định) per_class ảnh/món từ nhóm duyệt hiện tại,
+    chỉ ảnh VLM keep/check. Sau duyệt, ảnh bị người loại sẽ bị bỏ khỏi phép đo P/R (import đánh dấu in_final)."""
+    import random
+    from make_review import item_key, select_pool, tier
+    rows = [json.loads(x) for x in open(os.path.join(d2, 'manifest.jsonl'), encoding='utf-8') if x.strip()]
+    scr = {(d := json.loads(x))['filename']: d for x in open(os.path.join(d2, 'screen.jsonl'), encoding='utf-8') if x.strip()}
+    rng = random.Random(seed)
+    out: list[str] = []
+    for cls in NOVEL:
+        items, by_key = [], {}
+        for r in rows:
+            if r['class_dir'] == cls and r['filename'] in scr:
+                k = item_key(r['filename'])
+                by_key[k] = r
+                s_ = scr[r['filename']]
+                items.append({'key': k, 'verdict': s_['verdict'], 'why': s_.get('why', []), 'choice': s_.get('choice', '')})
+        pool = [by_key[it['key']]['filename'] for it in select_pool(items, by_key, cap, per_page)
+                if tier(it) in ('keep', 'check')]
+        pool.sort()
+        rng.shuffle(pool)
+        out += pool[:per_class]
+    return out
+
+
 def cmd_export(a: argparse.Namespace) -> None:
     d2 = os.path.abspath(a.d2)
-    with open(os.path.join(d2, 'box_annot_sample.txt'), encoding='utf-8') as f:
-        files = [x.strip() for x in f if x.strip()]
+    if a.pool_per_class:
+        files = pool_sample(d2, a.pool_per_class, a.seed, a.cap, a.per_page)
+    else:
+        with open(os.path.join(d2, 'box_annot_sample.txt'), encoding='utf-8') as f:
+            files = [x.strip() for x in f if x.strip()]
     if len(files) < 80:
-        print(f'!! chỉ có {len(files)} ảnh trong box_annot_sample.txt (chạy crawl_d2.sh apply sau khi duyệt?)')
+        print(f'!! chỉ có {len(files)} ảnh được chọn (nhóm duyệt quá nhỏ, hoặc chưa chạy crawl_d2.sh apply?)')
     out = os.path.join(d2, 'annot100')
     os.makedirs(out, exist_ok=True)
     man = {}
@@ -95,13 +123,20 @@ def cmd_import(a: argparse.Namespace) -> None:
         lab = cats[an['category_id']]
         wrong += lab != man[key]['label']
         boxes[key].append({'bbox': [round(x, 1), round(y, 1), round(x + w, 1), round(y + h, 1)], 'label': lab})
-    rows = [{'filename': v['filename'], 'width': v['width'], 'height': v['height'], 'instances': boxes.get(k, [])}
+    fin_p = os.path.join(d2, 'd2_final.jsonl')
+    final = {json.loads(x)['filename'] for x in open(fin_p, encoding='utf-8') if x.strip()} if os.path.exists(fin_p) else None
+    rows = [{'filename': v['filename'], 'width': v['width'], 'height': v['height'], 'instances': boxes.get(k, []),
+             'in_final': None if final is None else v['filename'] in final}
             for k, v in man.items() if k in img_of.values()]
     empty = [r['filename'] for r in rows if not r['instances']]
     with open(os.path.join(d2, 'box_annot_100.jsonl'), 'w', encoding='utf-8') as f:
         f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)
     print(f'{len(rows)}/{len(man)} ảnh · {sum(len(r["instances"]) for r in rows)} box · ảnh không có box: {len(empty)} '
           f'· box mang nhãn khác thư mục: {wrong}')
+    if final is None:
+        print('!! chưa có d2_final.jsonl: chạy lại import sau `crawl_d2.sh apply` để đánh dấu in_final')
+    else:
+        print(f'ảnh còn trong D2 cuối (dùng đo P/R): {sum(r["in_final"] for r in rows)}/{len(rows)}')
     if len(rows) < len(man):
         print(f'!! thiếu {len(man) - len(rows)} ảnh trong file COCO (chưa gán xong?)')
     if empty:
@@ -113,6 +148,11 @@ def main() -> None:
     sub = ap.add_subparsers(dest='cmd', required=True)
     e = sub.add_parser('export')
     e.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
+    e.add_argument('--pool-per-class', type=int, default=0,
+                   help='rút từ nhóm duyệt (VLM keep/check) thay vì box_annot_sample.txt, vd. 15 -> 120 ảnh')
+    e.add_argument('--seed', type=int, default=0)
+    e.add_argument('--cap', type=int, default=260)
+    e.add_argument('--per-page', type=int, default=3)
     i = sub.add_parser('import')
     i.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     i.add_argument('--coco', required=True)
