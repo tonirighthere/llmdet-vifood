@@ -266,7 +266,8 @@ def cmd_select_d2(a: argparse.Namespace) -> None:
     L.append(f'\nTổng giữ: **{len(final)}** ảnh, {sum(r["n_box"] for r in final)} box '
              f'({sum(sum(b["target"] for b in r["boxes"]) for r in final)} box món đích).')
     L += [''] + eval_pr(a, {r['filename']: r for r in out_rows})
-    rep = os.path.splitext(os.path.abspath(a.out))[0].replace('pseudo_', 'PSEUDO_') + '_REPORT.md'
+    base = os.path.splitext(os.path.basename(a.out))[0]               # pseudo_D2_v2 -> PSEUDO_D2_v2_REPORT.md
+    rep = os.path.join(os.path.dirname(os.path.abspath(a.out)), base.replace('pseudo_', 'PSEUDO_', 1) + '_REPORT.md')
     with open(rep, 'w', encoding='utf-8') as f:
         f.write('\n'.join(L) + '\n')
     print('\n'.join(L))
