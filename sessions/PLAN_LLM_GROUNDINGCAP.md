@@ -238,3 +238,8 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - Rút **15 ảnh/món = 120 ảnh**, seed 0, từ nhóm duyệt vòng 2, chỉ lấy ảnh VLM keep/check (`PER_CLASS=15 crawl_d2.sh annot-export`).
   - Sau `apply`, ảnh bị người duyệt loại sẽ bị bỏ khỏi phép đo P/R (trường `in_final`). Dự kiến còn khoảng 100 ảnh.
   - Hạn chế: ảnh thu ở vòng 3 (bổ sung bánh pía, bánh giò, cao lầu, quẩy) không được rút vào mẫu này. Ghi vào báo cáo.
+- **Kết quả gán box (16/12).** Thành viên xóa 33/120 ảnh khỏi task vì ảnh **sai món**.
+  - Các ảnh này được ghi thành quyết định **loại** (`annot-import --missing-as-reject` → `review_<món>__cvat_annot.json`). Theo quy tắc "có người loại thì loại", chúng không vào D2.
+  - Lớp chỉ có quyết định của người gán box vẫn bị coi là **chưa duyệt**.
+  - Đây cũng là số đo độ chính xác của VLM keep/check: khoảng 72,5% (87/120). Báo cáo theo từng món.
+  - P/R pseudo-box đo trên các ảnh còn lại (≤ 87).

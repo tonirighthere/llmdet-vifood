@@ -140,8 +140,24 @@ def cmd_import(a: argparse.Namespace) -> None:
         print('!! chưa có d2_final.jsonl: chạy lại import sau `crawl_d2.sh apply` để đánh dấu in_final')
     else:
         print(f'ảnh còn trong D2 cuối (dùng đo P/R): {sum(r["in_final"] for r in rows)}/{len(rows)}')
-    if len(rows) < len(man):
-        print(f'!! thiếu {len(man) - len(rows)} ảnh trong file COCO (chưa gán xong?)')
+    missing = [v for k, v in man.items() if k not in img_of.values()]
+    if missing:
+        per = collections.Counter(v['label'] for v in missing)
+        print(f'!! {len(missing)} ảnh không có trong file COCO (bị xóa khỏi task / chưa gán) theo món: {dict(per)}')
+        if a.missing_as_reject:
+            # người gán box xác nhận ảnh SAI MÓN -> ghi thành quyết định duyệt "loại" (apply: có người loại thì loại)
+            import datetime
+            from make_review import item_key
+            ddir = os.path.join(d2, 'review', 'decisions')
+            os.makedirs(ddir, exist_ok=True)
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            for cls in per:
+                dec = {item_key(v['filename']): 0 for v in missing if v['label'] == cls}
+                with open(os.path.join(ddir, f'review_{cls}__cvat_annot.json'), 'w', encoding='utf-8') as f:
+                    json.dump({'cls': cls, 'reviewer': 'cvat_annot', 'exported_at': now, 'n_items': len(dec),
+                               'decisions': dec, 'changed': len(dec), 'note': 'ảnh người gán box xác nhận sai món'},
+                              f, ensure_ascii=False, indent=1)
+            print(f'   -> đã ghi quyết định LOẠI cho {len(missing)} ảnh vào {ddir}/review_<món>__cvat_annot.json')
     if empty:
         print('   ảnh không có box (kiểm lại: món đích thật sự không có trong ảnh?):', empty[:10])
 
@@ -160,6 +176,8 @@ def main() -> None:
     i = sub.add_parser('import')
     i.add_argument('--d2', default=os.path.join(ROOT, 'grounding_data/vifood54/crawl_d2'))
     i.add_argument('--coco', required=True)
+    i.add_argument('--missing-as-reject', action='store_true',
+                   help='ảnh bị người gán xóa khỏi task (sai món) -> ghi quyết định loại cho apply_review')
     a = ap.parse_args()
     {'export': cmd_export, 'import': cmd_import}[a.cmd](a)
 

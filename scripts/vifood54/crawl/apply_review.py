@@ -73,7 +73,8 @@ def main() -> None:
         with open(sp, encoding='utf-8') as f:
             scr = {(d := json.loads(x))['filename']: d for x in f if x.strip()}
     dec, who, conflicts = load_decisions(os.path.join(d2, 'review', 'decisions'))
-    missing = [c for c in NOVEL if c not in dec]
+    # lớp chỉ có quyết định của người gán box (cvat_annot, một phần nhỏ ảnh) chưa tính là đã duyệt
+    missing = [c for c in NOVEL if not any(not r.startswith('cvat') for r in who.get(c, []))]
     if missing and not a.allow_unreviewed:
         raise SystemExit(f'!! chưa có file duyệt cho {missing} trong {d2}/review/decisions/')
 
@@ -84,10 +85,10 @@ def main() -> None:
         vlm_keep = int(vlm != 'reject')
         if key in dec.get(cls, {}):
             keep = dec[cls][key]
-        elif cls in dec:  # ngoài nhóm duyệt (VLM reject, vượt --cap) hoặc ảnh mới: chưa ai xem -> không nhận
+        elif cls not in missing:  # ngoài nhóm duyệt (VLM reject, vượt --cap) hoặc ảnh mới: chưa ai xem -> không nhận
             stat[cls]['chưa duyệt (ảnh mới)'] += 1
             continue
-        else:
+        else:  # lớp chưa ai duyệt (chỉ --allow-unreviewed): dùng gợi ý VLM
             keep = vlm_keep
         s = stat[cls]
         s['tổng'] += 1
