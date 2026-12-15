@@ -231,3 +231,6 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - **Tối đa 260 ảnh/món** (dự trù 200 sau duyệt, với độ chính xác VLM keep khoảng 80%).
   - Ảnh VLM reject và ảnh vượt giới hạn không được duyệt, cũng không được nhận vào D2. Ghi vào hạn chế: tỉ lệ VLM loại nhầm đo ở vòng 1 là 1–2 ca/món.
   - Món nào còn dưới 200 ảnh sau duyệt thì nâng `CAP` cho riêng món đó và duyệt thêm phần mới.
+  - Bổ sung (16/12, sau khi có số đếm VLM vòng 2 nhưng TRƯỚC khi duyệt): nhóm duyệt thêm loại **"soft"** = ảnh VLM loại **chỉ** vì chọn một món dễ nhầm (ảnh thật, không chữ lớn, chất lượng được). Lý do: vòng 1 có ca bánh giò bóc lá bị VLM gọi là bánh chưng.
+    - Thứ tự ưu tiên: keep → check → soft. Ảnh soft mặc định ở trạng thái Loại; người duyệt phải chủ động chọn Giữ.
+    - Số ảnh soft được người giữ lại ghi ở cột "VLM loại → người giữ".

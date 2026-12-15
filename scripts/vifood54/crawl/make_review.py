@@ -113,22 +113,33 @@ def page_of(r: dict[str, Any]) -> str:
     return r.get('src_url') or r['filename']
 
 
+def tier(it: dict[str, Any]) -> str:
+    """'soft' = VLM loại CHỈ vì chọn một món dễ nhầm (ảnh thật, không chữ lớn, chất lượng được): vòng 1 cho thấy VLM
+    hay nhầm kiểu này (bánh giò bóc lá -> bánh chưng) nên vẫn cho người xem, xếp sau keep/check, mặc định Loại."""
+    if it['verdict'] != 'reject':
+        return it['verdict']
+    why = it.get('why') or []
+    if len(why) == 1 and why[0].startswith('VLM chọn:') and it.get('choice') not in ('other', 'not_food', 'invalid', ''):
+        return 'soft'
+    return 'reject'
+
+
 def select_pool(items: list[dict[str, Any]], rows_by_key: dict[str, dict[str, Any]], cap: int, per_page: int
                 ) -> list[dict[str, Any]]:
-    """Nhóm cần người duyệt: chỉ ảnh VLM keep/check; tối đa per_page ảnh mỗi trang nguồn (đa dạng); lấy vòng tròn qua
+    """Nhóm cần người duyệt: ảnh VLM keep/check, rồi 'soft' (xem tier); tối đa per_page ảnh mỗi trang nguồn (đa dạng); lấy vòng tròn qua
     các trang (keep trước check), tất định theo tên; tối đa cap ảnh. Ảnh VLM reject không vào nhóm duyệt."""
     groups: dict[str, list[dict[str, Any]]] = {}
-    for it in sorted(items, key=lambda x: (ORDER.get(x['verdict'], 1), x['key'])):
-        if it['verdict'] == 'reject':
+    for it in sorted(items, key=lambda x: (ORDER.get(tier(x), 1), x['key'])):
+        if tier(it) == 'reject':
             continue
         g = groups.setdefault(page_of(rows_by_key[it['key']]), [])
         if len(g) < per_page:
             g.append(it)
     pool: list[dict[str, Any]] = []
     for rank in range(per_page):
-        for verdict in ('keep', 'check'):
+        for verdict in ('keep', 'check', 'soft'):
             for g in sorted(groups):
-                if len(groups[g]) > rank and groups[g][rank]['verdict'] == verdict and len(pool) < cap:
+                if len(groups[g]) > rank and tier(groups[g][rank]) == verdict and len(pool) < cap:
                     pool.append(groups[g][rank])
     return pool
 
