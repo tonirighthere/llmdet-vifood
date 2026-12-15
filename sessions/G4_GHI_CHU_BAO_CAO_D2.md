@@ -92,3 +92,11 @@ Số liệu thu:
 - Ảnh soft được người cứu lại: 73 ảnh, chủ yếu bánh pía (35), súp cua (21), bánh giò (11). Đây là bằng chứng cho thấy đưa nhóm soft vào duyệt là cần thiết.
 - Súp cua và quẩy có tỉ lệ khớp thấp (60%): VLM giữ nhiều ảnh sai (83 và 84 ảnh), người duyệt phải loại.
 - Ảnh đo P/R còn trong D2 cuối: **82/87**. Mẫu bổ sung (topup): chưa làm.
+
+## 7. Kiểm chứng cụm bằng Gemma (p4g, plan 9.6–9.7)
+- Gemma-4-12B (FP8 trên L4) hỏi từng cụm, ngưỡng P(yes) ≥ 0,5.
+  - Bị bác: D1 10,0% (31.365 cụm), D2 9,3% (13.078 cụm).
+  - Riêng cụm dish bị bác 14,6% (D1) và 15,6% (D2).
+- Soát tay 100 cụm dish bị bác: **gần như tất cả đúng với ảnh**. Gemma không biết tên món Việt nên bác nhầm.
+- Theo quy tắc ghi trước: cụm dish không theo Gemma. D2 dựa vào người duyệt; D1 dựa vào việc khớp box GT. Component/chunk vẫn theo Gemma.
+- Bài học cho báo cáo: mô hình kiểm chứng tổng quát không đủ kiến thức về miền món Việt. Kiểm chứng **tên món** phải dựa vào người hoặc box GT. Kiểm chứng **chi tiết mô tả** thì dùng VLM được.

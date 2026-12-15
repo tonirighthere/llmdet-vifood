@@ -287,3 +287,10 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - Cụm component/chunk vẫn theo Gemma, ngưỡng 0,5 không đổi.
   - Nếu < 60%: giữ nguyên quyết định của Gemma cho mọi loại cụm.
   - Ghi tỉ lệ bác nhầm đo được vào báo cáo trong cả hai trường hợp.
+- **Kết quả soát (16/12, Trường):**
+  - 100 cụm dish bị Gemma bác (50 D1 + 50 D2) → **gần như toàn bộ là cụm ĐÚNG với ảnh**. Tỉ lệ bác nhầm ≫ 60% ở **cả hai tập**. Số chính xác: _điền khi có_.
+  - Theo quy tắc đã ghi trước: **cụm dish của D1 và D2 không theo Gemma** (`verify_phrases.py finalize --trust-dish D1,D2`):
+    - D2: giữ cụm dish;
+    - D1: giữ nhưng đánh dấu `need_gt`, p4i chỉ nhận khi cụm khớp box GT.
+  - Cụm component/chunk vẫn theo Gemma, ngưỡng 0,5.
+  - **Diễn giải cho báo cáo:** Gemma-4-12B không nhận ra tên món Việt (cao lầu, bánh pía…), nên phần kiểm chứng "cụm có tên món" thực chất là kiểm tra kiến thức tên món của Gemma. Vì vậy kiểm chứng tên món phải dựa vào người (duyệt D2) hoặc box GT (D1). Gemma vẫn có ích với cụm mô tả chung (thành phần, đồ đựng).

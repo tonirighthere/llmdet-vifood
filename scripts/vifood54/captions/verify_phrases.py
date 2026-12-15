@@ -204,15 +204,17 @@ def cmd_verify(a: argparse.Namespace) -> None:
 # ───────────────────────────── finalize (CPU) ─────────────────────────────
 
 def cmd_finalize(a: argparse.Namespace) -> None:
-    lines = ['# Kiểm chứng cụm (p4g)', '', f'Ngưỡng ghi trước: P(yes) ≥ {THR}. Cổng (plan mục 3): tỉ lệ cụm bị bác ≤ 10%.', '',
-             '| Tập | Ảnh | Cụm | Bị bác | dish bị bác | component bị bác | chunk bị bác | Không đọc được | '
-             'Câu caption bị bỏ | Ảnh còn ≥ 1 cụm dish |', '|' + '---|' * 10]
+    trust = {x.strip() for x in a.trust_dish.split(',') if x.strip()}
+    lines = ['# Kiểm chứng cụm (p4g)', '', f'Ngưỡng ghi trước: P(yes) ≥ {THR}. Cổng (plan mục 3): tỉ lệ cụm bị bác ≤ 10%.',
+             f'Cụm dish không theo Gemma (plan 9.7, soát tay): {sorted(trust) or "không"}', '',
+             '| Tập | Ảnh | Cụm | Bị bác (Gemma → sau 9.7) | dish bị bác (Gemma → sau 9.7) | component bị bác | '
+             'chunk bị bác | Không đọc được | Câu caption bị bỏ | Ảnh còn ≥ 1 cụm dish |', '|' + '---|' * 10]
     for s in ('D1', 'D2'):
         pp, vp = os.path.join(a.out, f'phrases_{s}.jsonl'), os.path.join(a.out, f'verify_{s}.jsonl')
         if not (os.path.exists(pp) and os.path.exists(vp)):
             continue
         ver = {r['filename']: r['scores'] for r in read_jsonl(vp)}
-        tot = rej = unk = drop_sent = has_dish = 0
+        tot = rej = unk = drop_sent = has_dish = overridden = 0
         by_kind: dict[str, list[int]] = {'dish': [0, 0], 'component': [0, 0], 'chunk': [0, 0]}
         rows = [r for r in read_jsonl(pp) if r['filename'] in ver]
         with open(os.path.join(a.out, f'phrases_final_{s}.jsonl'), 'w', encoding='utf-8') as f:
@@ -228,6 +230,11 @@ def cmd_finalize(a: argparse.Namespace) -> None:
                         keep.append({**p, 'p_yes': None})
                     elif v >= THR:
                         keep.append({**p, 'p_yes': v})
+                    elif p['kind'] == 'dish' and s in trust:
+                        # plan 9.7: soát tay cho thấy Gemma bác nhầm cụm dish (không biết tên món Việt) -> giữ;
+                        # D2: tên món đã được người duyệt xác nhận; D1: p4i chỉ nhận khi cụm khớp box GT (need_gt)
+                        overridden += 1
+                        keep.append({**p, 'p_yes': v, 'gemma_overridden': True, 'need_gt': s == 'D1'})
                     else:
                         rej += 1
                         by_kind[p['kind']][0] += 1
@@ -239,8 +246,10 @@ def cmd_finalize(a: argparse.Namespace) -> None:
                 f.write(json.dumps({'filename': r['filename'], 'set': s, 'gt': r['gt'], 'phrases': keep,
                                     'rejected': bad, 'caption': ' '.join(kept_s).strip()}, ensure_ascii=False) + '\n')
         pct = lambda x, y: f'{100 * x / max(y, 1):.1f}%'  # noqa: E731
-        lines.append(f'| {s} | {len(rows)} | {tot} | **{pct(rej, tot)}** | '
-                     + ' | '.join(pct(*by_kind[k]) for k in ('dish', 'component', 'chunk'))
+        raw_dish = by_kind['dish'][0] + (overridden if s in trust else 0)
+        lines.append(f'| {s} | {len(rows)} | {tot} | **{pct(rej + overridden, tot)}** → sau 9.7: {pct(rej, tot)} | '
+                     f'{pct(raw_dish, by_kind["dish"][1])} → {pct(by_kind["dish"][0], by_kind["dish"][1])} | '
+                     + ' | '.join(pct(*by_kind[k]) for k in ('component', 'chunk'))
                      + f' | {unk} | {drop_sent} | {pct(has_dish, len(rows))} |')
     lines += ['', 'Cụm bị bác bị bỏ khỏi prompt teacher, grounding text và region caption; câu caption chứa nguyên văn '
               'cụm bị bác bị bỏ. "Không đọc được" = mô hình không trả yes/no -> giữ cụm.']
@@ -265,6 +274,7 @@ def main() -> None:
     v.add_argument('--limit', type=int, default=0)
     fz = sub.add_parser('finalize')
     fz.add_argument('--out', required=True)
+    fz.add_argument('--trust-dish', default='', help='vd. D1,D2: cụm dish không theo Gemma (plan 9.7)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     {'extract': cmd_extract, 'verify': cmd_verify, 'finalize': cmd_finalize}[a.cmd](a)
