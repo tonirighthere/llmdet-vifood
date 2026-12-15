@@ -141,6 +141,9 @@ class ODVGDataset(BaseDetDataset):
                 data_info['conversations'] = []
             # Caption vùng cho loss LMM (ViFood-54, B5): {class id: cụm mô tả vùng}
             data_info['region_captions'] = data.get('region_captions') or {}
+            # Ảnh web D2 (G4 p4i): chỉ lấy negative trong danh sách này (ảnh không có nhãn đầy đủ lớp base)
+            if data.get('neg_pool') is not None:
+                data_info['neg_pool'] = list(data['neg_pool'])
             if 'tags' in data.keys():
                 data_info['tags'] = data['tags']
             else:
@@ -204,7 +207,7 @@ class ODVGDataset(BaseDetDataset):
                         phrases[i] = {
                             'phrase': phrase,
                             'tokens_positive': tokens_positive,
-                            'region_caption': name_to_rcap.get(phrase),
+                            'region_caption': region.get('region_caption') or name_to_rcap.get(phrase),
                         }
                         instances.append(instance)
                 data_info['instances'] = instances

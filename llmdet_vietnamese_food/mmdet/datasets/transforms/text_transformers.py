@@ -470,6 +470,8 @@ class RandomSamplingNegPos2(BaseTransform):
                 phrase = random.choice(phrase) if isinstance(phrase, list) else phrase
             else:
                 phrase = region_captions.get(str(label)) or random.choice(name_map[str(label)].split('/')).strip()
+                # G4 p4i (R1): nhiều box cùng lớp có caption vùng khác nhau -> danh sách, chọn ngẫu nhiên
+                phrase = random.choice(phrase) if isinstance(phrase, list) else phrase
             conversations.append(self.get_LMM_input('region', [
                 {'from': 'human', 'value': '<image>\nDescribe the region in a phrase.'},
                 {'from': 'gpt', 'value': clean_phrase(phrase)}]))
@@ -487,7 +489,8 @@ class RandomSamplingNegPos2(BaseTransform):
         phrases = results['phrases']
         positive_label_list = np.unique(gt_labels).tolist()
         if self.vg_names:
-            text = self._append_vg_negatives(text, {phrases[l]['phrase'] for l in positive_label_list})
+            text = self._append_vg_negatives(text, {phrases[l]['phrase'] for l in positive_label_list},
+                                             results.get('neg_pool'))
         label_to_positions = {}
         for label in positive_label_list:
             label_to_positions[label] = phrases[label]['tokens_positive']
@@ -499,7 +502,7 @@ class RandomSamplingNegPos2(BaseTransform):
         results['tokens_positive'] = label_to_positions
         return results
 
-    def _append_vg_negatives(self, text, present):
+    def _append_vg_negatives(self, text, present, pool=None):
         """Nối tên lớp KHÔNG có trong ảnh sau caption ('<caption> tên a. tên b. ').
 
         Lớp dễ nhầm với lớp có mặt (taxonomy confusable_with) được ưu tiên và luôn giữ khi còn
@@ -512,7 +515,15 @@ class RandomSamplingNegPos2(BaseTransform):
             for n in self.vg_confusable.get(p, ()):
                 if n.lower() not in present and n not in hard:
                     hard.append(n)
-        rest = [n for n in self.vg_names if n.lower() not in present and n not in hard]
+        if pool is not None:
+            # G4 p4i: ảnh web chỉ có nhãn món đích -> negative chỉ lấy trong pool của dòng dữ liệu
+            # (lớp novel khác + lớp dễ nhầm), tránh gọi tên món base có thật trong ảnh là negative
+            pool_l = {n.lower() for n in pool}
+            hard = [n for n in hard if n.lower() in pool_l]
+            names = list(pool)
+        else:
+            names = self.vg_names
+        rest = [n for n in names if n.lower() not in present and n not in hard]
         random.shuffle(hard)
         random.shuffle(rest)
         if random.random() >= self.full_sampling_prob:

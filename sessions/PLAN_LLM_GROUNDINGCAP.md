@@ -426,3 +426,54 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 5. 4/48 ảnh (8%) trong D2 cuối bị người gán xác nhận là sai món. Đây là ước lượng nhiễu nhãn ảnh của D2 (CI rộng). D2 **giữ nguyên**, không lọc lại theo tập đo.
 
 → **Chốt p4h = `pseudo_D2_v3.jsonl` (1.256 ảnh).** Sang p4i.
+
+### 9.11. p4i–p4m — dữ liệu E2 và cách train (17/12/2026, ghi TRƯỚC khi build dữ liệu và trước mọi lần train E2)
+
+**Dữ liệu** (`scripts/vifood54/build_groundingcap.py` → `annotations_e2/`; E2a và E2b dùng **đúng một bản**, khóa MD5 trên Drive — R5):
+
+1. **D1′** = ảnh train trong `annotations_en/train_od.jsonl` không có box novel nào (bỏ 588 ảnh) → **dòng OD**.
+   - Box người vẽ của 46 lớp base. Prompt gồm tên lớp và negative lấy từ label map 54 tên. Ảnh D1′ không có món novel, nên tên novel làm negative là đúng.
+   - RFS (ngưỡng 0,05, seed 0) và class dropout (cap 400) tính lại trên D1′, như `make_ov_split.py`.
+2. **D2** = `pseudo_D2_v3.jsonl` (1.256 ảnh) → **dòng VG**, mỗi ảnh một lần, không RFS.
+   - Grounding text = `"<tên món>. <cụm 1>. <cụm 2>. ..."`: mọi cụm còn box sau p4h (R3). Box món đích gắn với tên món.
+   - **Negative chỉ lấy trong `neg_pool` của từng ảnh** = 7 tên novel khác + lớp dễ nhầm của món đích (taxonomy). Lý do: ảnh web chỉ có nhãn món đích; lấy tên món base làm negative sẽ phạt nhầm món base có thật trong ảnh (nước chấm, rau).
+   - Sửa code (tương thích ngược, dòng không có `neg_pool` giữ hành vi cũ): `odvg.py` đọc `neg_pool` và `region_caption` của từng region; `RandomSamplingNegPos2._append_vg_negatives` dùng pool.
+   - Ảnh D2 có EXIF xoay được lưu bản đã xoay (`crawl_d2/exif_fixed/`), vì pseudo-box tính trên ảnh đã xoay.
+3. **Caption ảnh cho LLM** (cả D1′ và D2) = caption chỉ từ ảnh đã qua Gemma (`phrases_final_*.jsonl`, trường `caption`).
+   - D1′: bỏ câu có tên món novel hoặc biến thể tên (danh sách cố định trong script). Báo số câu bị bỏ.
+   - Ảnh không có caption: dùng câu tối thiểu "The image shows <tên lớp>." và báo số lượng.
+4. **Caption vùng:**
+   - D1′ (R1), theo từng box GT, thứ tự ưu tiên:
+     1. cụm khớp box GT (`d1_phrase_gt.jsonl`, IoU lớn nhất; cụm dish `need_gt` chỉ có mặt khi khớp);
+     2. mô tả box trong `describe.jsonl`: "<đồ đựng> of <tên>, <màu 1>, <màu 2>";
+     3. tên lớp.
+
+     Dữ liệu OD khóa caption vùng theo id lớp, nên nhiều box cùng lớp thì gom thành danh sách và chọn ngẫu nhiên mỗi lần nạp (sửa nhỏ trong `_region_conversations`).
+   - D2 (R2): box món đích → `"<tên>: <cụm dish có tên món>"` (cụm dish đầu tiên nếu không có cụm nào chứa tên món). Box cụm khác → chính cụm đó.
+   - **Lệch so với R2 gốc:** không khớp IoU giữa cụm dish và box đích, vì box đích v3 đã nở ra thành cả đĩa/tô và cụm dish trùng box đích đã bị loại ở p4h. Ghi vào báo cáo.
+5. **Trộn:** ConcatDataset [OD D1′ (RFS), VG D2], lấy mẫu theo kích thước; tỉ lệ D2 ghi trong `BUILD_E2_REPORT.md`.
+6. **Kiểm rò rỉ (phải = 0, không thì dừng):**
+   - box novel trong D1′;
+   - tên novel trong caption và caption vùng của D1′;
+   - ảnh D1′/D2 trùng tên ảnh val/test;
+   - ảnh trùng giữa D1′ và D2.
+
+   D2 đã lọc dHash với mọi ảnh ViFood-54 ở bước thu ảnh.
+
+**Train** (`scripts/vifood54/colab/run_groundingcap.sh`, checkpoint ghi lên Drive, đứt phiên thì chạy lại là train tiếp):
+
+7. **E2a** (`..._e2a.py`):
+   - Công thức B1-EN-lr: khởi tạo MM-GDINO Swin-T; lr 5e-5 **đúng** (tắt auto_scale_lr); batch 2 × tích lũy 2; 16k iter; mốc 12k/15k.
+   - Chọn checkpoint theo **mAP val 46 lớp base**; test 54 tên.
+   - **R4: 2 seed (0, 1).**
+8. **E2b** (`..._e2b_align.py` → `..._e2b.py`):
+   - Căn chỉnh 2k iter: detector MM-GDINO đứng yên, **LoRA khóa**, chỉ connector học.
+   - Rồi 16k iter chung với cùng lịch, cùng lr detector, cùng seed 0, cùng cách chọn checkpoint như E2a.
+   - lr phần LLM = 1e-4 (như bài báo); 8 vùng/ảnh.
+   - Hết VRAM: batch 1 × tích lũy 4, 32k iter, mốc ×2 (cùng số mẫu và số bước cập nhật), ghi rõ trong báo cáo.
+   - Test sau khi bỏ nhánh LLM (`strip_lmm.py`).
+9. **Kiểm thử nhanh trước khi train thật:** `smoke-a`, `smoke-b` (40 iter) để xem VRAM và loss LLM có giá trị.
+10. **Đánh giá:**
+    - `eval_ov.py`: AP_base / AP_novel trên 414 ảnh test, so ghép cặp E2b − E2a (bootstrap 1.000).
+    - Quy tắc chấp nhận (mục 5) giữ nguyên.
+    - Dao động giữa 2 seed E2a được báo cạnh Δ để đọc kết quả, **không** đổi ngưỡng chấp nhận.
