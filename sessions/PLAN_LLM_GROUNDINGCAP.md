@@ -243,3 +243,7 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - Lớp chỉ có quyết định của người gán box vẫn bị coi là **chưa duyệt**.
   - Đây cũng là số đo độ chính xác của VLM keep/check: khoảng 72,5% (87/120). Báo cáo theo từng món.
   - P/R pseudo-box đo trên các ảnh còn lại (≤ 87).
+- **Toàn vẹn tập đo P/R (16/12):**
+  - Không gán box món đích lên ảnh sai món để "đủ 120/120". P/R là tỉ lệ, nên thêm ảnh chỉ làm hẹp khoảng tin cậy.
+  - Cách hợp lệ duy nhất để thêm ảnh đo: rút từ **D2 cuối**, seed 1, đủ khoảng 15 ảnh/món.
+  - P/R báo cáo kèm CI bootstrap theo ảnh. Chi tiết và lập luận ở `sessions/G4_GHI_CHU_BAO_CAO_D2.md`.
