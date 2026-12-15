@@ -135,7 +135,8 @@ def main():
                 t2, tp2 = add_taste(v['caption'], tp, rng)
                 assert all(t2[s:e] == n for (s, e), n in zip([x[0] for x in tp2], names))
                 jobs.append(('L2_taste', img, t2, tp2, names, boxes, img_idx))
-    kinds = ['names', 'L1', 'L2', 'L2_taste']
+    kinds = [k for k in ['names', 'L1', 'L2', 'L2_taste'] if any(j[0] == k for j in jobs)]
+    kinds += sorted({j[0] for j in jobs} - set(kinds))  # vd 'HUMAN': câu do người viết (human_eval_kit.py)
     print({k: sum(j[0] == k for j in jobs) for k in kinds}, 'prompt')
 
     results = {}
@@ -199,7 +200,7 @@ def main():
         cells = []
         for m in results:
             d = per_class[m][c]
-            cells.append(' / '.join(f'{np.mean(d[k]):.2f}' for k in ('names', 'L2', 'L2_taste')))
+            cells.append(' / '.join(f'{np.mean(d[k]):.2f}' if d[k] else '–' for k in ('names', 'L2', 'L2_taste')))
         L.append(f'| {c} | ' + ' | '.join(cells) + ' |')
     with open(args.out, 'w', encoding='utf-8') as f:
         f.write('\n'.join(L) + '\n')
