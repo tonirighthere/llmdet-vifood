@@ -30,7 +30,8 @@ Quyết định và lý do: `sessions/PLAN_LLM_GROUNDINGCAP.md`, mục 9.4.
 - Ưu tiên lướt nhanh nhóm `keep`. Xem kỹ nhóm `check`. Lướt nhóm `reject` để cứu ảnh đúng bị VLM loại nhầm.
 - Nhập tên người duyệt, bấm **Xuất quyết định**, rồi đưa file .json lên Drive. Trạng thái tự lưu trên trình duyệt; xuất lại lần nữa thì file mới nhất thắng.
 - Hai người có thể duyệt cùng một món. Ảnh bị bất kỳ ai loại sẽ bị loại.
-- Nếu có ảnh mới (sau khi chạy lại bước 2–4): mở lại trang mới sinh, các quyết định cũ vẫn còn. Duyệt phần mới rồi xuất lại.
+- Nếu có ảnh mới (sau khi chạy lại bước 2–4): mở trang mới sinh **trên cùng trình duyệt**; các quyết định cũ vẫn còn. Ảnh chưa có trong lần xuất trước có nhãn **"MỚI"**, xem riêng bằng bộ lọc "Ảnh MỚI". Duyệt phần mới rồi xuất lại.
+- **Mỗi món chỉ một người duyệt.** Ảnh bị bất kỳ ai loại sẽ bị loại, nên người thứ hai xuất file mà không xem kỹ có thể làm mất ảnh "soft" người kia đã cứu.
 
 **Mục tiêu số lượng:** **≥ 200 ảnh giữ mỗi món** sau duyệt. Cổng chính thức vẫn là ≥ 120, nhưng bước pseudo-box (p4h) có thể bỏ bớt ảnh có ít box (mục 9.4, điểm 6).
 

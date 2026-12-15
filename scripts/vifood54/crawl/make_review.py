@@ -69,25 +69,27 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:
 <header><h1>__TITLE__</h1><div class="def"><b>Nhận:</b> __LOOK__<br><b>Dễ nhầm (loại):</b> __CONF__</div>
 <div class="bar"><span class="count" id="cnt"></span>
 <select id="flt"><option value="all">Tất cả</option><option value="keep">VLM: keep</option><option value="check">VLM: check</option>
-<option value="reject">VLM: reject</option><option value="drop">Đang loại</option></select>
+<option value="reject">VLM: reject</option><option value="drop">Đang loại</option><option value="new">Ảnh MỚI (chưa xuất lần nào)</option></select>
 <input id="who" placeholder="Tên người duyệt (bắt buộc)" size="22">
 <button class="primary" id="exp">Xuất quyết định (.json)</button><button id="rst">Về gợi ý VLM</button>
 <span class="def">Bấm vào ảnh để đổi Giữ ↔ Loại · nút 🔍 phóng to · tự lưu trên trình duyệt này</span></div></header>
 <main id="g"></main><div id="modal"><img id="big" alt=""></div>
 <script>
-const CLS="__CLS__",GATE=__GATE__,ITEMS=__ITEMS__,KEY="d2review:"+CLS;
+const CLS="__CLS__",GATE=__GATE__,ITEMS=__ITEMS__,KEY="d2review:"+CLS,SEEN="d2seen:"+CLS;
 let st={};try{st=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){st={}}
+let seen=new Set();try{seen=new Set(JSON.parse(localStorage.getItem(SEEN)||"[]"))}catch(e){}
+const isNew=it=>seen.size>0&&!seen.has(it.key);
 const def=it=>it.verdict==="reject"?0:1, val=it=>(it.key in st)?st[it.key]:def(it);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function draw(){const f=document.getElementById("flt").value;
- document.getElementById("g").innerHTML=ITEMS.filter(it=>f==="all"||(f==="drop"?!val(it):it.verdict===f)).map(it=>
+ document.getElementById("g").innerHTML=ITEMS.filter(it=>f==="all"||(f==="drop"?!val(it):f==="new"?isNew(it):it.verdict===f)).map(it=>
  `<div class="card${val(it)?"":" drop"}" data-k="${esc(it.key)}" title="${esc((it.why||[]).join(" · ")+" | "+(it.evidence||[]).join(", "))}">
- <span class="tag t-${it.verdict}">${it.verdict}</span><button class="zoom" data-z="${esc(it.key)}">🔍</button>
+ <span class="tag t-${it.verdict}">${it.verdict}${isNew(it)?" · MỚI":""}</span><button class="zoom" data-z="${esc(it.key)}">🔍</button>
  <img loading="lazy" src="data:image/jpeg;base64,${it.thumb}" alt=""><span class="state">${val(it)?"✔":"✘"}</span>
  <div class="m"><span class="k">${esc(it.key)}</span><br>${esc(it.choice==="target"?"VLM: đúng món":"VLM: "+it.choice)}${it.why&&it.why.length?" · "+esc(it.why.join(", ")):""}<br>${esc(it.site)} · ${esc(it.license||"")}</div></div>`).join("");
  const n=ITEMS.filter(val).length,c=document.getElementById("cnt");
- c.textContent=`Giữ ${n}/${ITEMS.length} · cổng ≥ ${GATE}`;c.className="count "+(n>=GATE?"gate-ok":"gate-no");}
+ const nn=ITEMS.filter(isNew).length;c.textContent=`Giữ ${n}/${ITEMS.length} · cổng ≥ ${GATE}`+(nn?` · ${nn} ảnh MỚI chưa duyệt`:"");c.className="count "+(n>=GATE?"gate-ok":"gate-no");}
 document.getElementById("g").addEventListener("click",e=>{const z=e.target.closest("[data-z]");
  if(z){const it=ITEMS.find(x=>x.key===z.dataset.z);document.getElementById("big").src="data:image/jpeg;base64,"+it.thumb;
   document.getElementById("modal").style.display="flex";return}
@@ -100,7 +102,8 @@ document.getElementById("exp").addEventListener("click",()=>{const who=document.
  const out={cls:CLS,reviewer:who,exported_at:new Date().toISOString(),n_items:ITEMS.length,
   decisions:Object.fromEntries(ITEMS.map(it=>[it.key,val(it)])),changed:Object.keys(st).length};
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:"application/json"}));
- a.download=`review_${CLS}__${who.replace(/[^\\w-]+/g,"_")}.json`;a.click();});
+ a.download=`review_${CLS}__${who.replace(/[^\\w-]+/g,"_")}.json`;a.click();
+ ITEMS.forEach(it=>seen.add(it.key));try{localStorage.setItem(SEEN,JSON.stringify([...seen]))}catch(e){}draw();});
 draw();
 </script></body></html>"""
 
