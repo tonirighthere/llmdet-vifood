@@ -343,3 +343,13 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
 5. **Minh bạch:** tập 82 ảnh gán tay đã được dùng để đánh giá v1. Báo cáo sẽ ghi **cả v1 và v2**.
    - v2 không có tham số nào được dò trên 82 ảnh này: tham số lấy nguyên từ OV-S1P gốc, và v2 được chốt từ phân tích cơ chế tính điểm, không từ việc thử nhiều lần.
    - Nếu v2 vẫn trượt: dừng lại, phân tích (soát ảnh), rồi mới chọn phương án dự phòng. Không thử tiếp nhiều biến thể trên cùng tập đo.
+- **Kết quả v2 (17/12):**
+  - Độ phủ cải thiện mạnh: giữ **1.260 ảnh**; 6/8 món ≥ 120; bánh giò 117, quẩy 119 (đã nới ≥ 2 box).
+  - **P = 0,575** [0,451; 0,688], **R = 0,397** [0,293; 0,505] → **trượt cả hai cổng**.
+  - Theo món: súp cua 1,00/1,00; bánh pía 0,92/0,62; nem chua 0,85/0,44; bánh giò 0,80/0,20; ốc 0,33/0,15; quẩy 0,33/0,38; cao lầu 0,12/0,27; **cơm tấm 0/0** (30 box đích, 18 box GT).
+  - **Theo 9.9: dừng, soát ảnh trước khi chọn phương án dự phòng.**
+  - Giả thuyết cần kiểm:
+    - (H1) **lệch quy ước khung**: thực thể tên món chỉ khoanh phần món (khối cơm, sợi mì), còn box GT ViFood khoanh cả đĩa/tô, nên IoU < 0,5 dù khoanh đúng món;
+    - (H2) **lệch độ chi tiết**: GT khoanh từng chiếc (bánh giò 40 box/9 ảnh), teacher khoanh cả cụm;
+    - (H3) **khoanh nhầm vật khác**.
+  - Đo bằng IoP (giao/box dự đoán) và IoG (giao/box GT) của từng box đích so với box GT gần nhất, kèm ảnh chồng box.
