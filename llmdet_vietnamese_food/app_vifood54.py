@@ -597,30 +597,46 @@ def _name_catch_all(vlm):
         hits = [h for h in parse(text) if core.BY_NAME.get(h['name'], {}).get('group') == 'catch_all']
         if not hits or any(not o.get(key) for o in opens):
             continue
-        assign, used = [], set()
+        assign, used, starts = [], set(), []
         for h in hits:
             st = max(text.rfind(c, 0, h['span'][0]) for c in '.!?') + 1
             ends = [i for i in (text.find(c, h['span'][1]) for c in '.!?') if i >= 0]
             sent = (text[st:h['span'][0]] + ' ' + text[h['span'][1]:min(ends) if ends else len(text)])
             cand = [(_open_score(o, sent, key), k) for k, o in enumerate(opens) if k not in used]
-            best = max(cand, default=(0, None))
-            if best[0] <= 0:
+            if len(hits) == 1:  # một lần nhắc tả nhiều món ("other dish ... corn, sweet potatoes, eggs") -> đủ các tên
+                ks = [k for sc, k in cand if sc > 0]
+            else:
+                best = max(cand, default=(0, None))
+                ks = [best[1]] if best[0] > 0 else []
+            if not ks:
                 assign = None
                 break
-            used.add(best[1])
-            assign.append(best[1])
+            used.update(ks)
+            assign.append(ks)
+            starts.append(not text[st:h['span'][0]].strip())
         if assign is None:  # có lần nhắc không khớp được tên riêng nào -> không đoán, giữ nguyên caption
             continue
-        parts, pos = [], 0
-        for h, k in zip(hits, assign):
+        parts, pos, verb_fix = [], 0, []
+        for h, ks, at_start in zip(hits, assign, starts):
             a, b = h['span']
-            name = opens[k][key]
-            if key == 'name_en':
-                prev = re.findall(r'\w+', text[max(0, a - 20):a].lower())
-                if prev and (prev[-1] in _PLURAL_WORDS or (prev[-1].isdigit() and int(prev[-1]) > 1)):
-                    name = _plural_en(name)
+            names = [opens[k][key] for k in ks]
+            if len(names) == 1:
+                name = names[0]
+                if key == 'name_en':
+                    prev = re.findall(r'\w+', text[max(0, a - 20):a].lower())
+                    if prev and (prev[-1] in _PLURAL_WORDS or (prev[-1].isdigit() and int(prev[-1]) > 1)):
+                        name = _plural_en(name)
+            else:
+                name = ', '.join(names[:-1]) + (' and ' if key == 'name_en' else ' và ') + names[-1]
+                if key == 'name_en' and text[b:b + 4] == ' is ':  # "corn, sweet potato and eggs is" -> are
+                    verb_fix.append(b)
+            if at_start:
+                name = name[:1].upper() + name[1:]
             parts += [text[pos:a], name]
             pos = b
+            if b in verb_fix:
+                parts.append(' are')
+                pos = b + 3
         parts.append(text[pos:])
         out[ckey] = ''.join(parts)
     return out
@@ -660,6 +676,8 @@ def run_detect(image, thr, model_name, offline=False):
     caption, warnings, items, used_is_en = _ground_caption(
         image, raw_cap, vlm['dishes'], thr, model_name, only_listed=True, cap_counts=True, top1_thr=thr
     )
+    if not caption.strip() and raw_cap:  # caption không có món nào trong 54 lớp: vẫn hiện để người dùng xem / sửa
+        caption, used_is_en = raw_cap, core.is_en(model_name) and raw_cap == vlm.get('caption_en')
     if vlm.get('other_open'):
         # Gemini đã gọi tên riêng cho món ngoài 54 lớp -> lớp gom (món ăn khác / món tráng miệng) thường là chính món đó
         # bị liệt kê lần hai; box của nó dễ lệch (vd. khoanh lá trang trí) và cộng sai dinh dưỡng -> bỏ.
@@ -1458,6 +1476,32 @@ def options(models, default, thr, thr_label='Ngưỡng tin cậy'):
 
 # ───────────────────────────── giao diện ─────────────────────────────
 
+def _with_pick(fn):
+    """Bấm chạy ngay sau khi chọn ảnh mẫu: ô ảnh có thể chưa kịp nhận ảnh (trình duyệt còn đang tải) -> dùng đường dẫn
+    ảnh mẫu vừa chọn (State `pick`, cập nhật ngay khi chọn) thay vì báo lỗi chưa có ảnh."""
+    def run(image, pick, *args):
+        if (image is None or getattr(image, 'size', 0) == 0) and pick and os.path.exists(pick):
+            image = np.array(Image.open(pick).convert('RGB'))
+        return fn(image, *args)
+    return run
+
+
+def _ground_with_pick(image, pick, sentence, thr, model_name):
+    """Như _with_pick cho Tab 2: ô ảnh chưa kịp nhận ảnh mẫu thì ô câu cũng chưa kịp nhận câu mẫu -> dùng cả hai."""
+    if (image is None or getattr(image, 'size', 0) == 0) and pick and os.path.exists(pick[0]):
+        image, sentence = np.array(Image.open(pick[0]).convert('RGB')), pick[1]
+    return run_ground(image, sentence, thr, model_name)
+
+
+def _gallery_path(evt, fallback):
+    """Ảnh mẫu được chọn: dùng bản Gradio đã chép sẵn vào thư mục tạm trên ổ local (đọc ảnh gốc trên ổ mạng mất vài
+    giây); không có thì dùng đường dẫn gốc."""
+    v = evt.value if isinstance(evt.value, dict) else {}
+    img = v.get('image') if isinstance(v.get('image'), dict) else {}
+    path = img.get('path')
+    return path if path and os.path.exists(path) else fallback
+
+
 _INIT_ROWS, _INIT_NAMES = filter_dictionary('all', '')
 _EXAMPLE_LABELS = [', '.join(cls) for _, cls, _ in EXAMPLES]
 _GROUND_EXAMPLES = [[p, cap] for p, _, cap in EXAMPLES] + [
@@ -1509,14 +1553,18 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD, title='ViFood-54 · Nhận diện m
                             d_rebtn = gr.Button('Khoanh lại theo caption này', variant='secondary', scale=2)
                             d_restore = gr.Button('Khôi phục caption gốc', variant='secondary', scale=1)
                     d_state = gr.State(None)
+                    d_pick = gr.State(None)
             outs = [d_out, d_html, d_info, d_vlm, d_cap, d_state]
             d_img.change(clear_detect_state, None, [d_state, d_cap], queue=False)
 
             def _pick_example(evt: gr.SelectData):
-                return EXAMPLES[evt.index][0]
+                path = _gallery_path(evt, EXAMPLES[evt.index][0])
+                return path, path
 
-            d_examples.select(_pick_example, None, d_img)
-            d_btn.click(run_detect, [d_img, d_thr, d_model, d_offline], outs)
+            d_examples.select(_pick_example, None, [d_img, d_pick], queue=False)
+            d_img.upload(lambda: None, None, d_pick, queue=False)
+            d_img.clear(lambda: None, None, d_pick, queue=False)
+            d_btn.click(_with_pick(run_detect), [d_img, d_pick, d_thr, d_model, d_offline], outs)
             d_rebtn.click(run_recaption, [d_img, d_cap, d_thr, d_model, d_state], outs)
             d_restore.click(restore_caption, [d_state, d_model, d_cap], d_cap)
 
@@ -1546,10 +1594,14 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD, title='ViFood-54 · Nhận diện m
                     g_table = gr.HTML(empty('Mỗi tên món trong câu sẽ được tô màu khớp với box và bảng đối chiếu hiện ở đây.'))
 
             def _pick_ground(evt: gr.SelectData):
-                return _GROUND_EXAMPLES[evt.index][0], _GROUND_EXAMPLES[evt.index][1]
+                path = _gallery_path(evt, _GROUND_EXAMPLES[evt.index][0])
+                return path, _GROUND_EXAMPLES[evt.index][1], (path, _GROUND_EXAMPLES[evt.index][1])
 
-            g_examples.select(_pick_ground, None, [g_img, g_text])
-            g_btn.click(run_ground, [g_img, g_text, g_thr, g_model], [g_out, g_info, g_table])
+            g_pick = gr.State(None)
+            g_examples.select(_pick_ground, None, [g_img, g_text, g_pick], queue=False)
+            g_img.upload(lambda: None, None, g_pick, queue=False)
+            g_img.clear(lambda: None, None, g_pick, queue=False)
+            g_btn.click(_ground_with_pick, [g_img, g_pick, g_text, g_thr, g_model], [g_out, g_info, g_table])
 
         # ── Tab 3 ──
         with gr.TabItem('Món mới (giám sát yếu)', id='t3'):
@@ -1578,10 +1630,14 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD, title='ViFood-54 · Nhận diện m
                         gr.HTML(OV_ABOUT)
 
             def _pick_ov(evt: gr.SelectData):
-                return OV_EXAMPLES[evt.index][0]
+                path = _gallery_path(evt, OV_EXAMPLES[evt.index][0])
+                return path, path
 
-            o_examples.select(_pick_ov, None, o_img)
-            o_btn.click(run_ov, [o_img, o_thr, o_model], [o_det, o_sig, o_info, o_summary, o_table])
+            o_pick = gr.State(None)
+            o_examples.select(_pick_ov, None, [o_img, o_pick], queue=False)
+            o_img.upload(lambda: None, None, o_pick, queue=False)
+            o_img.clear(lambda: None, None, o_pick, queue=False)
+            o_btn.click(_with_pick(run_ov), [o_img, o_pick, o_thr, o_model], [o_det, o_sig, o_info, o_summary, o_table])
 
         # ── Tab 4 ──
         with gr.TabItem('Từ điển món', id='t4'):
