@@ -878,9 +878,8 @@ HOW_GROUND = """<p class='vf-help'>Viết một câu có tên món (tiếng Vi�
 và đặc điểm; câu tiếng Việt chỉ lấy tên món.</p>"""
 
 OV_LEAD = (
-    "<p class='vf-help'>8 món dưới đây <b>không có box người vẽ lúc train</b>. Mô hình mặc định (OV-S1P-EN-lr) chỉ biết ảnh nào có "
-    "món, box do hệ thống tự sinh (giám sát yếu). Prompt luôn đủ 54 tên, nên món mới phải thắng cả 46 món đã học; "
-    "món ngoài 54 lớp không gọi đúng tên được ở tab này.</p>"
+    "<p class='vf-help'><b>8 món mới</b> không có box người vẽ lúc train: "
+    + ', '.join(esc(n) for n in sorted(NOVEL)) + '.</p>'
 )
 
 OV_ABOUT = (
