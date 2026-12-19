@@ -1,883 +1,1434 @@
 {
- "_notes": [
-  "Khóa = tên lớp ViFood-54 (taxonomy.json). Giá trị cho 1 khẩu phần chuẩn `serving`.",
-  "51 lớp lấy từ nutrition_vifood_51.json qua taxonomy.nutrition_key; estimated=true: nem rán, quẩy, món tráng miệng là ước tính tham khảo, cần đối chiếu Bảng thành phần thực phẩm Việt Nam.",
-  "allergens: BẢN NHÁP (12/11) suy từ thành phần điển hình của món trong trường note, CHƯA đối chiếu nguồn và chưa có người duyệt; danh sách rỗng = chưa xác định được, KHÔNG có nghĩa là không có chất gây dị ứng. Món chế biến thực tế có thể khác (vd. xôi lạc có đậu phộng)."
- ],
- "dishes": {
-  "bánh bèo": {
-   "name_vi": "Bánh bèo",
-   "name_en": "Steamed rice cakes with shrimp",
-   "serving": "1 đĩa (5-6 chén nhỏ)",
-   "calories_kcal": 280,
-   "protein_g": 8.5,
-   "carbs_g": 48.0,
-   "fat_g": 5.2,
-   "category": "Bánh truyền thống",
-   "note": "Bột gạo hấp, rắc tôm cháy, tóp mỡ, mỡ hành, chấm nước mắm ngọt",
-   "estimated": false,
-   "class_id": 0,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh bột lọc": {
-   "name_vi": "Bánh bột lọc",
-   "name_en": "Tapioca dumplings with shrimp and pork",
-   "serving": "1 đĩa (8-10 cái)",
-   "calories_kcal": 360,
-   "protein_g": 12.0,
-   "carbs_g": 52.0,
-   "fat_g": 11.5,
-   "category": "Bánh truyền thống",
-   "note": "Bột năng trong suốt bọc nhân tôm thịt đậm vị miền Trung",
-   "estimated": false,
-   "class_id": 1,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh canh": {
-   "name_vi": "Bánh canh",
-   "name_en": "Thick noodle soup",
-   "serving": "1 tô vừa",
-   "calories_kcal": 420,
-   "protein_g": 22.0,
-   "carbs_g": 58.0,
-   "fat_g": 10.5,
-   "category": "Món nước",
-   "note": "Sợi bánh canh dai mềm cùng nước dùng sệt ngọt từ xương, tôm, cua",
-   "estimated": false,
-   "class_id": 2,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh chưng": {
-   "name_vi": "Bánh chưng",
-   "name_en": "Square glutinous rice cake",
-   "serving": "1/8 cái vừa",
-   "calories_kcal": 350,
-   "protein_g": 11.0,
-   "carbs_g": 50.0,
-   "fat_g": 12.0,
-   "category": "Món ngày Tết / Xôi nếp",
-   "note": "Gạo nếp, đậu xanh, thịt mỡ ướp tiêu gói lá dong truyền thống",
-   "estimated": false,
-   "class_id": 3,
-   "allergens": []
-  },
-  "bánh cuốn": {
-   "name_vi": "Bánh cuốn",
-   "name_en": "Steamed rice rolls",
-   "serving": "1 đĩa kèm chả",
-   "calories_kcal": 410,
-   "protein_g": 16.5,
-   "carbs_g": 62.0,
-   "fat_g": 10.5,
-   "category": "Bánh truyền thống / Điểm tâm",
-   "note": "Bánh tráng mỏng nhân mộc nhĩ thịt băm, rắc hành phi, ăn kèm chả quế",
-   "estimated": false,
-   "class_id": 4,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "bánh căn": {
-   "name_vi": "Bánh căn",
-   "name_en": "Mini pancake with seafood/egg",
-   "serving": "1 phần (6 cặp)",
-   "calories_kcal": 380,
-   "protein_g": 15.0,
-   "carbs_g": 54.0,
-   "fat_g": 11.0,
-   "category": "Bánh truyền thống",
-   "note": "Nướng trong khuôn đất nung giòn đáy, nhân trứng, mực hoặc tôm",
-   "estimated": false,
-   "class_id": 5,
-   "allergens": [
-    "trứng",
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh giò": {
-   "name_vi": "Bánh giò",
-   "name_en": "Pyramidal rice dumpling",
-   "serving": "1 cái",
-   "calories_kcal": 340,
-   "protein_g": 13.0,
-   "carbs_g": 42.0,
-   "fat_g": 13.5,
-   "category": "Bánh truyền thống",
-   "note": "Bột gạo dẻo mịn bọc nhân thịt băm, mộc nhĩ, trứng cút thơm bùi",
-   "estimated": false,
-   "class_id": 6,
-   "allergens": [
-    "trứng"
-   ]
-  },
-  "bánh khọt": {
-   "name_vi": "Bánh khọt",
-   "name_en": "Crispy mini shrimp pancakes",
-   "serving": "1 đĩa (6-8 cái)",
-   "calories_kcal": 460,
-   "protein_g": 14.0,
-   "carbs_g": 56.0,
-   "fat_g": 20.0,
-   "category": "Bánh truyền thống",
-   "note": "Vỏ giòn rụm với nhân tôm tươi, rắc bột tôm, cuộn rau sống chấm nước mắm",
-   "estimated": false,
-   "class_id": 7,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh mì": {
-   "name_vi": "Bánh mì",
-   "name_en": "Vietnamese baguette / sandwich",
-   "serving": "1 ổ đầy đủ",
-   "calories_kcal": 450,
-   "protein_g": 18.0,
-   "carbs_g": 55.0,
-   "fat_g": 17.5,
-   "category": "Điểm tâm / Thức ăn nhanh",
-   "note": "Vỏ giòn kẹp pate, chả lụa, thịt nướng, dưa chuột, ngò rí, đồ chua",
-   "estimated": false,
-   "class_id": 8,
-   "allergens": [
-    "gluten (lúa mì)",
-    "trứng",
-    "đậu nành"
-   ]
-  },
-  "bánh pía": {
-   "name_vi": "Bánh pía",
-   "name_en": "Pia pastry with durian/mung bean",
-   "serving": "1 cái",
-   "calories_kcal": 390,
-   "protein_g": 7.0,
-   "carbs_g": 62.0,
-   "fat_g": 13.5,
-   "category": "Món tráng miệng",
-   "note": "Đặc sản Sóc Trăng với lớp vỏ mỏng nhiều lớp nhân sầu riêng và trứng muối",
-   "estimated": false,
-   "class_id": 9,
-   "allergens": [
-    "gluten (lúa mì)",
-    "trứng"
-   ]
-  },
-  "bánh tráng": {
-   "name_vi": "Bánh tráng",
-   "name_en": "Rice paper / grilled rice paper",
-   "serving": "1 cái nướng / 1 phần cuốn",
-   "calories_kcal": 280,
-   "protein_g": 8.0,
-   "carbs_g": 45.0,
-   "fat_g": 7.5,
-   "category": "Món ăn vặt",
-   "note": "Bánh tráng nướng trứng, tép khô, hành lá hoặc bánh tráng trộn",
-   "estimated": false,
-   "class_id": 10,
-   "allergens": [
-    "trứng",
-    "giáp xác (tôm, cua)"
-   ]
-  },
-  "bánh tét": {
-   "name_vi": "Bánh tét",
-   "name_en": "Cylindrical glutinous rice cake",
-   "serving": "2 khoanh vừa",
-   "calories_kcal": 380,
-   "protein_g": 12.0,
-   "carbs_g": 52.0,
-   "fat_g": 14.0,
-   "category": "Món ngày Tết / Xôi nếp",
-   "note": "Bánh nếp gói lá chuối hình trụ, nhân thịt mỡ đậu xanh hoặc nhân chuối",
-   "estimated": false,
-   "class_id": 11,
-   "allergens": []
-  },
-  "bánh xèo": {
-   "name_vi": "Bánh xèo",
-   "name_en": "Vietnamese crispy crepe",
-   "serving": "1 cái lớn",
-   "calories_kcal": 550,
-   "protein_g": 20.0,
-   "carbs_g": 58.0,
-   "fat_g": 26.5,
-   "category": "Món truyền thống",
-   "note": "Vỏ bánh giòn vàng óng nghệ, nhân tôm, thịt ba chỉ, giá đỗ, ăn cùng rau cải cay",
-   "estimated": false,
-   "class_id": 12,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bánh đúc": {
-   "name_vi": "Bánh đúc",
-   "name_en": "Steamed rice cake with meat sauce",
-   "serving": "1 bát nóng",
-   "calories_kcal": 290,
-   "protein_g": 10.0,
-   "carbs_g": 46.0,
-   "fat_g": 6.5,
-   "category": "Bánh truyền thống",
-   "note": "Bánh đúc nóng dẻo sánh, thịt băm xào mộc nhĩ, chan nước mắm giấm đường",
-   "estimated": false,
-   "class_id": 13,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "bún bò Huế": {
-   "name_vi": "Bún bò Huế",
-   "name_en": "Hue spicy beef noodle soup",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 580,
-   "protein_g": 32.0,
-   "carbs_g": 65.0,
-   "fat_g": 21.0,
-   "category": "Món nước",
-   "note": "Nước dùng thơm nồng mùi sả và mắm ruốc, ăn cùng bắp bò, giò heo, chả cua",
-   "estimated": false,
-   "class_id": 14,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm"
-   ]
-  },
-  "bún tươi": {
-   "name_vi": "Bún",
-   "name_en": "Rice vermicelli",
-   "serving": "1 đĩa bún tươi (150g)",
-   "calories_kcal": 165,
-   "protein_g": 3.0,
-   "carbs_g": 37.0,
-   "fat_g": 0.5,
-   "category": "Nguyên liệu chính",
-   "note": "Bún tươi làm từ gạo lên men nhẹ, nền cho nhiều món ăn Việt",
-   "estimated": false,
-   "class_id": 15,
-   "allergens": []
-  },
-  "bún mắm": {
-   "name_vi": "Bún mắm",
-   "name_en": "Fermented fish noodle soup",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 540,
-   "protein_g": 30.0,
-   "carbs_g": 62.0,
-   "fat_g": 18.0,
-   "category": "Món nước",
-   "note": "Đặc sản miền Tây đậm đà mắm cá linh/cá sặc, tôm, mực, thịt quay, cà tím",
-   "estimated": false,
-   "class_id": 16,
-   "allergens": [
-    "cá / nước mắm",
-    "giáp xác (tôm, cua)",
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
-   ]
-  },
-  "bún riêu": {
-   "name_vi": "Bún riêu",
-   "name_en": "Crab paste noodle soup",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 480,
-   "protein_g": 26.0,
-   "carbs_g": 60.0,
-   "fat_g": 14.5,
-   "category": "Món nước",
-   "note": "Nước dùng vị chua thanh từ cà chua và giấm bỗng, riêu cua đồng béo ngậy",
-   "estimated": false,
-   "class_id": 17,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm",
-    "đậu nành",
-    "trứng"
-   ]
-  },
-  "bún thịt nướng": {
-   "name_vi": "Bún thịt nướng",
-   "name_en": "Grilled pork with rice vermicelli",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 560,
-   "protein_g": 28.0,
-   "carbs_g": 68.0,
-   "fat_g": 19.0,
-   "category": "Món khô",
-   "note": "Thịt nướng mè sả thơm lừng, chả giò giòn rụm, mỡ hành, đậu phộng, nước mắm chua ngọt",
-   "estimated": false,
-   "class_id": 18,
-   "allergens": [
-    "đậu phộng",
-    "mè",
-    "cá / nước mắm"
-   ]
-  },
-  "bún đậu mắm tôm": {
-   "name_vi": "Bún đậu mắm tôm",
-   "name_en": "Tofu and pork with fermented shrimp paste",
-   "serving": "1 mẹt vừa",
-   "calories_kcal": 680,
-   "protein_g": 36.0,
-   "carbs_g": 65.0,
-   "fat_g": 31.0,
-   "category": "Món mẹt truyền thống",
-   "note": "Đậu hũ rán giòn ngoài mềm trong, chả cốm, nem rán, thịt luộc chấm mắm tôm đánh sủi bọt",
-   "estimated": false,
-   "class_id": 19,
-   "allergens": [
-    "đậu nành",
-    "giáp xác (tôm, cua)"
-   ]
-  },
-  "canh": {
-   "name_vi": "Canh chua",
-   "name_en": "Sour soup with fish/shrimp",
-   "serving": "1 tô canh",
-   "calories_kcal": 210,
-   "protein_g": 18.0,
-   "carbs_g": 18.0,
-   "fat_g": 6.0,
-   "category": "Món canh",
-   "note": "Vị chua thanh từ me/dọc mùng, dứa, cà chua, đậu bắp nấu cùng cá lóc hoặc tôm",
-   "estimated": false,
-   "class_id": 20,
-   "allergens": [
-    "cá / nước mắm",
-    "giáp xác (tôm, cua)"
-   ]
-  },
-  "cao lầu": {
-   "name_vi": "Cao lầu",
-   "name_en": "Hoi An dry noodle with pork",
-   "serving": "1 tô vừa",
-   "calories_kcal": 490,
-   "protein_g": 26.0,
-   "carbs_g": 60.0,
-   "fat_g": 16.0,
-   "category": "Món đặc sản Hội An",
-   "note": "Sợi mì ngâm nước tro xá xị dai sần sật, thịt xá xíu, tóp mỡ chiên giòn, rau Trà Quế",
-   "estimated": false,
-   "class_id": 21,
-   "allergens": [
-    "đậu nành",
-    "đậu phộng"
-   ]
-  },
-  "cháo lòng": {
-   "name_vi": "Cháo lòng",
-   "name_en": "Pork offal congee",
-   "serving": "1 tô vừa",
-   "calories_kcal": 430,
-   "protein_g": 24.0,
-   "carbs_g": 52.0,
-   "fat_g": 14.0,
-   "category": "Món cháo",
-   "note": "Cháo ninh từ nước dùng xương ngọt lịm, dồi tiết luộc, gan, tim, phèo non giòn sần sật",
-   "estimated": false,
-   "class_id": 22,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "chả giò": {
-   "name_vi": "Chả (chả lụa / chả quế)",
-   "name_en": "Vietnamese pork roll / sausage",
-   "serving": "100g thái lát",
-   "calories_kcal": 230,
-   "protein_g": 17.5,
-   "carbs_g": 4.0,
-   "fat_g": 16.0,
-   "category": "Món mặn ăn kèm",
-   "note": "Thịt nạc giã nhuyễn quết tiêu mắm gói lá chuối hấp giòn dai tự nhiên",
-   "estimated": false,
-   "class_id": 23,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "cua": {
-   "name_vi": "Cua (cua hấp / sốt)",
-   "name_en": "Crab (steamed / roasted)",
-   "serving": "1 con vừa (250g phần ăn được)",
-   "calories_kcal": 220,
-   "protein_g": 38.0,
-   "carbs_g": 2.0,
-   "fat_g": 5.0,
-   "category": "Hải sản",
-   "note": "Thịt cua biển ngọt chắc, giàu protein tinh khiết và canxi, ít chất béo",
-   "estimated": false,
-   "class_id": 24,
-   "allergens": [
-    "giáp xác (tôm, cua)"
-   ]
-  },
-  "cá chiên": {
-   "name_vi": "Cá chiên",
-   "name_en": "Fried fish",
-   "serving": "1 con / 1 khúc (150g)",
-   "calories_kcal": 310,
-   "protein_g": 28.0,
-   "carbs_g": 3.0,
-   "fat_g": 21.0,
-   "category": "Món mặn",
-   "note": "Cá chiên vàng giòn rụm bên ngoài, thịt bên trong trắng ngọt, chấm mắm gừng hoặc mắm me",
-   "estimated": false,
-   "class_id": 25,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "cơm chiên": {
-   "name_vi": "Cơm chiên",
-   "name_en": "Fried rice",
-   "serving": "1 đĩa vừa",
-   "calories_kcal": 590,
-   "protein_g": 16.0,
-   "carbs_g": 78.0,
-   "fat_g": 23.0,
-   "category": "Món cơm",
-   "note": "Cơm rang săn hạt cùng trứng, cà rốt, lạp xưởng, đậu cô ve, hành hoa",
-   "estimated": false,
-   "class_id": 26,
-   "allergens": [
-    "trứng",
-    "đậu nành"
-   ]
-  },
-  "cơm tấm": {
-   "name_vi": "Cơm tấm",
-   "name_en": "Broken rice with grilled pork chop",
-   "serving": "1 đĩa đầy đủ (sườn bì chả)",
-   "calories_kcal": 720,
-   "protein_g": 35.0,
-   "carbs_g": 76.0,
-   "fat_g": 28.0,
-   "category": "Món cơm",
-   "note": "Hạt tấm dẻo bùi ăn cùng sườn nướng mỡ hành, chả trứng hấp, bì heo giòn giòn",
-   "estimated": false,
-   "class_id": 27,
-   "allergens": [
-    "trứng",
-    "cá / nước mắm"
-   ]
-  },
-  "gà luộc": {
-   "name_vi": "Gà luộc",
-   "name_en": "Boiled free-range chicken",
-   "serving": "1 đĩa (150g thịt kèm da)",
-   "calories_kcal": 280,
-   "protein_g": 34.0,
-   "carbs_g": 0.0,
-   "fat_g": 15.0,
-   "category": "Món thịt",
-   "note": "Thịt gà ta thả vườn da vàng óng giòn sần sật, chấm muối tiêu chanh ớt lá chanh",
-   "estimated": false,
-   "class_id": 28,
-   "allergens": []
-  },
-  "gỏi": {
-   "name_vi": "Gỏi (gỏi ngó sen / gỏi đu đủ)",
-   "name_en": "Vietnamese salad",
-   "serving": "1 đĩa vừa",
-   "calories_kcal": 220,
-   "protein_g": 12.0,
-   "carbs_g": 24.0,
-   "fat_g": 7.0,
-   "category": "Món gỏi / khai vị",
-   "note": "Ngó sen giòn sần sật trộn tôm thịt, cà rốt, rau răm, nước mắm giấm đường chua ngọt",
-   "estimated": false,
-   "class_id": 29,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "cá / nước mắm",
-    "đậu phộng"
-   ]
-  },
-  "gỏi cuốn": {
-   "name_vi": "Gỏi cuốn",
-   "name_en": "Fresh spring rolls",
-   "serving": "2 cuốn lớn",
-   "calories_kcal": 190,
-   "protein_g": 10.0,
-   "carbs_g": 28.0,
-   "fat_g": 3.5,
-   "category": "Món khai vị",
-   "note": "Bánh tráng dẻo cuộn tôm tươi, thịt luộc, bún tươi, hẹ, rau thơm chấm tương đen bơ đậu phộng",
-   "estimated": false,
-   "class_id": 30,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "đậu phộng",
-    "đậu nành"
-   ]
-  },
-  "heo quay": {
-   "name_vi": "Heo quay",
-   "name_en": "Roast pork with crispy skin",
-   "serving": "1 đĩa (150g)",
-   "calories_kcal": 480,
-   "protein_g": 24.0,
-   "carbs_g": 2.0,
-   "fat_g": 42.0,
-   "category": "Món thịt",
-   "note": "Da nổ phồng rộp giòn tan, thịt mềm mọng nước ướp ngũ vị hương đậm đà",
-   "estimated": false,
-   "class_id": 31,
-   "allergens": []
-  },
-  "hàu": {
-   "name_vi": "Hàu (hàu nướng mỡ hành/phô mai)",
-   "name_en": "Oysters (grilled with scallion oil)",
-   "serving": "4-5 con nướng",
-   "calories_kcal": 260,
-   "protein_g": 16.0,
-   "carbs_g": 9.0,
-   "fat_g": 17.0,
-   "category": "Hải sản",
-   "note": "Hàu sữa béo ngậy nướng than hoa rưới mỡ hành, đậu phộng rang giã nhỏ",
-   "estimated": false,
-   "class_id": 32,
-   "allergens": [
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
-    "đậu phộng"
-   ]
-  },
-  "hủ tiếu": {
-   "name_vi": "Hủ tiếu",
-   "name_en": "Hu Tieu noodle soup",
-   "serving": "1 tô đầy đủ (Nam Vang / Mỹ Tho)",
-   "calories_kcal": 490,
-   "protein_g": 27.0,
-   "carbs_g": 64.0,
-   "fat_g": 14.0,
-   "category": "Món nước / khô",
-   "note": "Sợi hủ tiếu dai trong, tôm, gan, thịt băm, trứng cút trong nước dùng mực nướng ngọt thanh",
-   "estimated": false,
-   "class_id": 33,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
-    "trứng"
-   ]
-  },
-  "lẩu": {
-   "name_vi": "Lẩu (lẩu hải sản / lẩu thái)",
-   "name_en": "Hotpot",
-   "serving": "1 phần ăn kèm nước lẩu (khoảng 300g hỗn hợp)",
-   "calories_kcal": 450,
-   "protein_g": 32.0,
-   "carbs_g": 35.0,
-   "fat_g": 16.0,
-   "category": "Món lẩu",
-   "note": "Nồi nước dùng sôi sùng sục nhúng hải sản, bò tươi, nấm tươi và các loại rau xanh",
-   "estimated": false,
-   "class_id": 34,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
-    "cá / nước mắm"
-   ]
-  },
-  "mì Quảng": {
-   "name_vi": "Mì Quảng",
-   "name_en": "Quang-style turmeric noodle",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 510,
-   "protein_g": 28.0,
-   "carbs_g": 62.0,
-   "fat_g": 16.5,
-   "category": "Món sợi miền Trung",
-   "note": "Sợi mì vàng ươm nghệ, nước nhưn sánh đậm đà tôm thịt trứng cút, bánh tráng mè nướng giòn",
-   "estimated": false,
-   "class_id": 35,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "trứng",
-    "đậu phộng",
-    "mè"
-   ]
-  },
-  "mực": {
-   "name_vi": "Mực (mực hấp / xào / nướng)",
-   "name_en": "Squid / calamari",
-   "serving": "1 đĩa vừa (150g)",
-   "calories_kcal": 175,
-   "protein_g": 26.0,
-   "carbs_g": 4.0,
-   "fat_g": 4.5,
-   "category": "Hải sản",
-   "note": "Mực tươi giòn sần sật, vị ngọt biển cả tự nhiên, giàu kẽm và protein lành mạnh",
-   "estimated": false,
-   "class_id": 36,
-   "allergens": [
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
-   ]
-  },
-  "nem chua": {
-   "name_vi": "Nem chua",
-   "name_en": "Fermented pork roll",
-   "serving": "4-5 chiếc nhỏ",
-   "calories_kcal": 160,
-   "protein_g": 16.0,
-   "carbs_g": 6.0,
-   "fat_g": 7.0,
-   "category": "Món ăn vặt / đặc sản",
-   "note": "Thịt heo nạc lên men tự nhiên với thính gạo, bì heo, ớt chỉ thiên và lá đinh lăng thơm nồng",
-   "estimated": false,
-   "class_id": 37,
-   "allergens": []
-  },
-  "ngao sò": {
-   "name_vi": "Ngao sò (ngao hấp sả / sò huyết nướng)",
-   "name_en": "Clams / cockles",
-   "serving": "1 tô ngao hấp (phần thịt ~120g)",
-   "calories_kcal": 140,
-   "protein_g": 20.0,
-   "carbs_g": 6.0,
-   "fat_g": 2.5,
-   "category": "Hải sản",
-   "note": "Ngao trắng hấp sả ớt nóng hổi, nước ngọt thanh tự nhiên, thanh nhiệt cơ thể",
-   "estimated": false,
-   "class_id": 38,
-   "allergens": [
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
-   ]
-  },
-  "phở": {
-   "name_vi": "Phở (Phở bò / Phở gà)",
-   "name_en": "Vietnamese Pho noodle soup",
-   "serving": "1 tô đầy đủ",
-   "calories_kcal": 520,
-   "protein_g": 30.0,
-   "carbs_g": 66.0,
-   "fat_g": 14.0,
-   "category": "Món nước Quốc hồn Quốc túy",
-   "note": "Nước dùng ninh từ xương ống bò quế hồi thảo quả thơm lừng, thịt bò tái mềm mọng",
-   "estimated": false,
-   "class_id": 39,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "rau sống": {
-   "name_vi": "Rau sống",
-   "name_en": "Fresh Vietnamese herbs and greens",
-   "serving": "1 rổ vừa (100g)",
-   "calories_kcal": 25,
-   "protein_g": 1.8,
-   "carbs_g": 3.8,
-   "fat_g": 0.4,
-   "category": "Rau củ ăn kèm",
-   "note": "Xà lách, rau thơm, húng quế, kinh giới, ngò gai, tía tô, giá đỗ cung cấp chất xơ và vitamin dồi dào",
-   "estimated": false,
-   "class_id": 40,
-   "allergens": []
-  },
-  "súp cua": {
-   "name_vi": "Súp cua",
-   "name_en": "Crab meat and egg drop soup",
-   "serving": "1 chén lớn",
-   "calories_kcal": 210,
-   "protein_g": 15.0,
-   "carbs_g": 24.0,
-   "fat_g": 5.5,
-   "category": "Món súp",
-   "note": "Súp sánh đặc bột năng với thịt cua, nấm tuyết, trứng cút, bắp ngọt, rắc ngò tiêu",
-   "estimated": false,
-   "class_id": 41,
-   "allergens": [
-    "giáp xác (tôm, cua)",
-    "trứng"
-   ]
-  },
-  "thịt bò": {
-   "name_vi": "Thịt bò (bò xào / bò nướng)",
-   "name_en": "Beef (sauteed / grilled)",
-   "serving": "1 đĩa (120g)",
-   "calories_kcal": 280,
-   "protein_g": 28.0,
-   "carbs_g": 2.0,
-   "fat_g": 17.5,
-   "category": "Món thịt",
-   "note": "Thịt bò mềm đậm đà, giàu sắt và kẽm, tăng cường cơ bắp và năng lượng",
-   "estimated": false,
-   "class_id": 42,
-   "allergens": []
-  },
-  "rau luộc": {
-   "name_vi": "Rau luộc",
-   "name_en": "Boiled vegetables",
-   "serving": "1 đĩa (150g)",
-   "calories_kcal": 45,
-   "protein_g": 2.8,
-   "carbs_g": 7.5,
-   "fat_g": 0.5,
-   "category": "Món rau thanh đạm",
-   "note": "Rau muống, bắp cải, đậu bắp luộc xanh mướt, chấm kho quẹt hoặc nước mắm tỏi ớt",
-   "estimated": false,
-   "class_id": 43,
-   "allergens": []
-  },
-  "tôm": {
-   "name_vi": "Tôm (tôm hấp / tôm chiên)",
-   "name_en": "Shrimp / prawns",
-   "serving": "1 đĩa (120g bóc vỏ)",
-   "calories_kcal": 150,
-   "protein_g": 27.0,
-   "carbs_g": 1.2,
-   "fat_g": 2.8,
-   "category": "Hải sản",
-   "note": "Tôm đỏ au ngọt thịt, giàu astaxanthin chống oxy hóa, ít calo và giàu đạm",
-   "estimated": false,
-   "class_id": 44,
-   "allergens": [
-    "giáp xác (tôm, cua)"
-   ]
-  },
-  "xôi": {
-   "name_vi": "Xôi xéo",
-   "name_en": "Sticky rice with mung bean and fried shallots",
-   "serving": "1 gói lá chuối",
-   "calories_kcal": 510,
-   "protein_g": 14.0,
-   "carbs_g": 75.0,
-   "fat_g": 16.5,
-   "category": "Món xôi điểm tâm",
-   "note": "Hạt nếp cái hoa vàng dẻo ngậy nghệ, đậu xanh bào mịn mượt, rưới mỡ gà và hành phi vàng giòn",
-   "estimated": false,
-   "class_id": 45,
-   "allergens": []
-  },
-  "ốc": {
-   "name_vi": "Ốc (ốc luộc / xào me / nướng tiêu)",
-   "name_en": "Snails (boiled / tamarind sauce)",
-   "serving": "1 đĩa ốc luộc (thịt ốc ~100g)",
-   "calories_kcal": 120,
-   "protein_g": 19.0,
-   "carbs_g": 3.0,
-   "fat_g": 2.0,
-   "category": "Món ốc vỉa hè",
-   "note": "Thịt ốc giòn sần sật khêu chấm mắm gừng lá chanh sả cay ấm nồng",
-   "estimated": false,
-   "class_id": 46,
-   "allergens": [
-    "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
-   ]
-  },
-  "món ăn khác": {
-   "name_vi": "Món ăn khác",
-   "name_en": "Other Vietnamese food",
-   "serving": "1 khẩu phần vừa",
-   "calories_kcal": 300,
-   "protein_g": 15.0,
-   "carbs_g": 35.0,
-   "fat_g": 10.0,
-   "category": "Món hỗn hợp",
-   "note": "Các món ăn kèm hoặc món truyền thống biến tấu",
-   "estimated": false,
-   "class_id": 47,
-   "allergens": []
-  },
-  "rau xào": {
-   "name_vi": "Rau xào (rau muống xào tỏi / cải xào)",
-   "name_en": "Stir-fried vegetables with garlic",
-   "serving": "1 đĩa vừa (150g)",
-   "calories_kcal": 140,
-   "protein_g": 3.5,
-   "carbs_g": 8.0,
-   "fat_g": 10.5,
-   "category": "Món rau",
-   "note": "Rau muống xanh mướt xào lửa lớn cùng tỏi đập dập thơm lừng, giòn ngọt tự nhiên",
-   "estimated": false,
-   "class_id": 48,
-   "allergens": []
-  },
-  "đồ chấm": {
-   "name_vi": "Nước chấm (nước mắm chua ngọt / tương)",
-   "name_en": "Dipping sauce",
-   "serving": "1 chén nhỏ (30ml)",
-   "calories_kcal": 45,
-   "protein_g": 1.2,
-   "carbs_g": 8.5,
-   "fat_g": 0.2,
-   "category": "Gia vị chấm",
-   "note": "Nước mắm cá cơm truyền thống pha đường cát, chanh tươi, tỏi ớt băm nổi trên mặt",
-   "estimated": false,
-   "class_id": 49,
-   "allergens": [
-    "cá / nước mắm"
-   ]
-  },
-  "gà quay": {
-   "name_vi": "Gà quay",
-   "name_en": "Roasted chicken",
-   "serving": "1 đùi / 1 góc tư (150g)",
-   "calories_kcal": 360,
-   "protein_g": 31.0,
-   "carbs_g": 4.0,
-   "fat_g": 24.0,
-   "category": "Món thịt",
-   "note": "Da gà vàng nâu óng mật ong giòn béo, thịt gà thơm mềm ngấm vị tẩm ướp đặc trưng",
-   "estimated": false,
-   "class_id": 50,
-   "allergens": []
-  },
-  "nem rán": {
-   "name_vi": "Nem rán (chả giò chiên)",
-   "name_en": "Fried spring rolls",
-   "serving": "1 đĩa 4 cuốn (~120g)",
-   "calories_kcal": 330,
-   "protein_g": 12.0,
-   "carbs_g": 24.0,
-   "fat_g": 21.0,
-   "category": "Món chiên",
-   "note": "Cuốn bánh đa nem nhân thịt, miến, mộc nhĩ, chiên vàng",
-   "estimated": true,
-   "class_id": 51,
-   "allergens": [
-    "trứng"
-   ]
-  },
-  "món tráng miệng": {
-   "name_vi": "Món tráng miệng",
-   "name_en": "Dessert (fruit / sweet soup)",
-   "serving": "1 phần (~150g)",
-   "calories_kcal": 140,
-   "protein_g": 2.0,
-   "carbs_g": 32.0,
-   "fat_g": 1.0,
-   "category": "Tráng miệng",
-   "note": "Lớp gom: trái cây, chè, bánh ngọt; giá trị trung bình",
-   "estimated": true,
-   "class_id": 52,
-   "allergens": []
-  },
-  "quẩy": {
-   "name_vi": "Quẩy",
-   "name_en": "Fried dough sticks",
-   "serving": "2 thanh (~60g)",
-   "calories_kcal": 230,
-   "protein_g": 4.5,
-   "carbs_g": 28.0,
-   "fat_g": 11.0,
-   "category": "Món chiên ăn kèm",
-   "note": "Bột mì nhồi chiên phồng, thường ăn kèm phở, cháo, bún riêu",
-   "estimated": true,
-   "class_id": 53,
-   "allergens": [
-    "gluten (lúa mì)"
-   ]
+  "_notes": [
+    "Khóa = tên lớp ViFood-54 (taxonomy.json). Giá trị cho 1 khẩu phần `serving`.",
+    "Nguồn: Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026). Giá trị gốc tính trên 100 g phần ăn được (source.per_100g, mã số source.nin_code).",
+    "Giá trị 1 khẩu phần = giá trị/100 g × source.serving_g/100; khối lượng khẩu phần (serving_g) là ước lượng của nhóm.",
+    "source.match: \"trùng món\" | \"thực phẩm\" = lấy trực tiếp; \"món gần\" = món tương đương gần nhất trong bảng (estimated=true); \"không có trong bảng\" (estimated=true).",
+    "allergens: BẢN NHÁP suy từ thành phần điển hình, chưa đối chiếu nguồn và chưa có người duyệt; danh sách rỗng = chưa xác định được, KHÔNG có nghĩa là không có chất gây dị ứng."
+  ],
+  "dishes": {
+    "bánh bèo": {
+      "name_vi": "Bánh bèo",
+      "name_en": "Steamed rice cakes with shrimp",
+      "serving": "1 đĩa (5–6 chén nhỏ) ≈ 200 g",
+      "calories_kcal": 236,
+      "protein_g": 3.6,
+      "carbs_g": 36.3,
+      "fat_g": 8.4,
+      "category": "Bánh truyền thống",
+      "note": "Bột gạo hấp, rắc tôm cháy, tóp mỡ, mỡ hành, chấm nước mắm ngọt",
+      "estimated": false,
+      "class_id": 0,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15002",
+        "nin_name": "Bánh bèo",
+        "per_100g": {
+          "kcal": 118,
+          "protein_g": 1.8,
+          "fat_g": 4.2,
+          "carbs_g": 18.15
+        },
+        "serving_g": 200,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh bột lọc": {
+      "name_vi": "Bánh bột lọc",
+      "name_en": "Tapioca dumplings with shrimp and pork",
+      "serving": "1 đĩa (8–10 cái) ≈ 200 g",
+      "calories_kcal": 274,
+      "protein_g": 13.6,
+      "carbs_g": 35.5,
+      "fat_g": 8.6,
+      "category": "Bánh truyền thống",
+      "note": "Bột năng trong suốt bọc nhân tôm thịt đậm vị miền Trung",
+      "estimated": false,
+      "class_id": 1,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15003",
+        "nin_name": "Bánh bột lọc",
+        "per_100g": {
+          "kcal": 137,
+          "protein_g": 6.8,
+          "fat_g": 4.3,
+          "carbs_g": 17.74
+        },
+        "serving_g": 200,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh canh": {
+      "name_vi": "Bánh canh",
+      "name_en": "Thick noodle soup",
+      "serving": "1 tô vừa",
+      "calories_kcal": 420,
+      "protein_g": 22.0,
+      "carbs_g": 58.0,
+      "fat_g": 10.5,
+      "category": "Món nước",
+      "note": "Sợi bánh canh dai mềm cùng nước dùng sệt ngọt từ xương, tôm, cua",
+      "estimated": true,
+      "class_id": 2,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh chưng": {
+      "name_vi": "Bánh chưng",
+      "name_en": "Square glutinous rice cake",
+      "serving": "1/8 cái vừa ≈ 150 g",
+      "calories_kcal": 272,
+      "protein_g": 6.4,
+      "carbs_g": 47.4,
+      "fat_g": 6.3,
+      "category": "Món ngày Tết / Xôi nếp",
+      "note": "Gạo nếp, đậu xanh, thịt mỡ ướp tiêu gói lá dong truyền thống",
+      "estimated": false,
+      "class_id": 3,
+      "allergens": [],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15006",
+        "nin_name": "Bánh chưng",
+        "per_100g": {
+          "kcal": 181,
+          "protein_g": 4.3,
+          "fat_g": 4.2,
+          "carbs_g": 31.6
+        },
+        "serving_g": 150,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh cuốn": {
+      "name_vi": "Bánh cuốn",
+      "name_en": "Steamed rice rolls",
+      "serving": "1 đĩa ≈ 300 g",
+      "calories_kcal": 306,
+      "protein_g": 6.3,
+      "carbs_g": 52.9,
+      "fat_g": 7.8,
+      "category": "Bánh truyền thống / Điểm tâm",
+      "note": "Bánh tráng mỏng nhân mộc nhĩ thịt băm, rắc hành phi, ăn kèm chả quế",
+      "estimated": false,
+      "class_id": 4,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15010",
+        "nin_name": "Bánh cuốn nóng nhân thịt",
+        "per_100g": {
+          "kcal": 102,
+          "protein_g": 2.1,
+          "fat_g": 2.6,
+          "carbs_g": 17.65
+        },
+        "serving_g": 300,
+        "note": "VDD: Bánh cuốn nóng nhân thịt",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh căn": {
+      "name_vi": "Bánh căn",
+      "name_en": "Mini pancake with seafood/egg",
+      "serving": "1 phần (6 cặp)",
+      "calories_kcal": 380,
+      "protein_g": 15.0,
+      "carbs_g": 54.0,
+      "fat_g": 11.0,
+      "category": "Bánh truyền thống",
+      "note": "Nướng trong khuôn đất nung giòn đáy, nhân trứng, mực hoặc tôm",
+      "estimated": true,
+      "class_id": 5,
+      "allergens": [
+        "trứng",
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh giò": {
+      "name_vi": "Bánh giò",
+      "name_en": "Pyramidal rice dumpling",
+      "serving": "1 cái ≈ 150 g",
+      "calories_kcal": 351,
+      "protein_g": 4.2,
+      "carbs_g": 24.5,
+      "fat_g": 26.2,
+      "category": "Bánh truyền thống",
+      "note": "Bột gạo dẻo mịn bọc nhân thịt băm, mộc nhĩ, trứng cút thơm bùi",
+      "estimated": false,
+      "class_id": 6,
+      "allergens": [
+        "trứng"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15017",
+        "nin_name": "Bánh giò",
+        "per_100g": {
+          "kcal": 234,
+          "protein_g": 2.8,
+          "fat_g": 17.5,
+          "carbs_g": 16.3
+        },
+        "serving_g": 150,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh khọt": {
+      "name_vi": "Bánh khọt",
+      "name_en": "Crispy mini shrimp pancakes",
+      "serving": "1 đĩa (6-8 cái)",
+      "calories_kcal": 460,
+      "protein_g": 14.0,
+      "carbs_g": 56.0,
+      "fat_g": 20.0,
+      "category": "Bánh truyền thống",
+      "note": "Vỏ giòn rụm với nhân tôm tươi, rắc bột tôm, cuộn rau sống chấm nước mắm",
+      "estimated": true,
+      "class_id": 7,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh mì": {
+      "name_vi": "Bánh mì",
+      "name_en": "Vietnamese baguette / sandwich",
+      "serving": "1 ổ ≈ 180 g",
+      "calories_kcal": 479,
+      "protein_g": 17.6,
+      "carbs_g": 57.4,
+      "fat_g": 19.8,
+      "category": "Điểm tâm / Thức ăn nhanh",
+      "note": "Vỏ giòn kẹp pate, chả lụa, thịt nướng, dưa chuột, ngò rí, đồ chua",
+      "estimated": false,
+      "class_id": 8,
+      "allergens": [
+        "gluten (lúa mì)",
+        "trứng",
+        "đậu nành"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15024",
+        "nin_name": "Bánh mỳ patê",
+        "per_100g": {
+          "kcal": 266,
+          "protein_g": 9.8,
+          "fat_g": 11,
+          "carbs_g": 31.9
+        },
+        "serving_g": 180,
+        "note": "VDD: Bánh mỳ patê",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh pía": {
+      "name_vi": "Bánh pía",
+      "name_en": "Pia pastry with durian/mung bean",
+      "serving": "1 cái",
+      "calories_kcal": 390,
+      "protein_g": 7.0,
+      "carbs_g": 62.0,
+      "fat_g": 13.5,
+      "category": "Món tráng miệng",
+      "note": "Đặc sản Sóc Trăng với lớp vỏ mỏng nhiều lớp nhân sầu riêng và trứng muối",
+      "estimated": true,
+      "class_id": 9,
+      "allergens": [
+        "gluten (lúa mì)",
+        "trứng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh tráng": {
+      "name_vi": "Bánh tráng",
+      "name_en": "Rice paper / grilled rice paper",
+      "serving": "1 cái nướng / 1 phần cuốn",
+      "calories_kcal": 280,
+      "protein_g": 8.0,
+      "carbs_g": 45.0,
+      "fat_g": 7.5,
+      "category": "Món ăn vặt",
+      "note": "Bánh tráng nướng trứng, tép khô, hành lá hoặc bánh tráng trộn",
+      "estimated": true,
+      "class_id": 10,
+      "allergens": [
+        "trứng",
+        "giáp xác (tôm, cua)"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh tét": {
+      "name_vi": "Bánh tét",
+      "name_en": "Cylindrical glutinous rice cake",
+      "serving": "2 khoanh ≈ 150 g",
+      "calories_kcal": 272,
+      "protein_g": 6.4,
+      "carbs_g": 47.4,
+      "fat_g": 6.3,
+      "category": "Món ngày Tết / Xôi nếp",
+      "note": "Bánh nếp gói lá chuối hình trụ, nhân thịt mỡ đậu xanh hoặc nhân chuối",
+      "estimated": true,
+      "class_id": 11,
+      "allergens": [],
+      "source": {
+        "match": "món gần",
+        "nin_code": "15006",
+        "nin_name": "Bánh chưng",
+        "per_100g": {
+          "kcal": 181,
+          "protein_g": 4.3,
+          "fat_g": 4.2,
+          "carbs_g": 31.6
+        },
+        "serving_g": 150,
+        "note": "món gần: VDD \"Bánh chưng\" (cùng nếp, đỗ xanh, thịt mỡ)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bánh xèo": {
+      "name_vi": "Bánh xèo",
+      "name_en": "Vietnamese crispy crepe",
+      "serving": "1 cái lớn",
+      "calories_kcal": 550,
+      "protein_g": 20.0,
+      "carbs_g": 58.0,
+      "fat_g": 26.5,
+      "category": "Món truyền thống",
+      "note": "Vỏ bánh giòn vàng óng nghệ, nhân tôm, thịt ba chỉ, giá đỗ, ăn cùng rau cải cay",
+      "estimated": true,
+      "class_id": 12,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bánh đúc": {
+      "name_vi": "Bánh đúc",
+      "name_en": "Steamed rice cake with meat sauce",
+      "serving": "1 bát ≈ 300 g",
+      "calories_kcal": 324,
+      "protein_g": 11.7,
+      "carbs_g": 26.8,
+      "fat_g": 18.9,
+      "category": "Bánh truyền thống",
+      "note": "Bánh đúc nóng dẻo sánh, thịt băm xào mộc nhĩ, chan nước mắm giấm đường",
+      "estimated": false,
+      "class_id": 13,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15014",
+        "nin_name": "Bánh đúc nóng",
+        "per_100g": {
+          "kcal": 108,
+          "protein_g": 3.9,
+          "fat_g": 6.3,
+          "carbs_g": 8.95
+        },
+        "serving_g": 300,
+        "note": "VDD: Bánh đúc nóng",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bún bò Huế": {
+      "name_vi": "Bún bò Huế",
+      "name_en": "Hue spicy beef noodle soup",
+      "serving": "1 tô đầy đủ",
+      "calories_kcal": 580,
+      "protein_g": 32.0,
+      "carbs_g": 65.0,
+      "fat_g": 21.0,
+      "category": "Món nước",
+      "note": "Nước dùng thơm nồng mùi sả và mắm ruốc, ăn cùng bắp bò, giò heo, chả cua",
+      "estimated": true,
+      "class_id": 14,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bún tươi": {
+      "name_vi": "Bún",
+      "name_en": "Rice vermicelli",
+      "serving": "1 đĩa ≈ 150 g",
+      "calories_kcal": 174,
+      "protein_g": 2.5,
+      "carbs_g": 38.0,
+      "fat_g": 1.4,
+      "category": "Nguyên liệu chính",
+      "note": "Bún tươi làm từ gạo lên men nhẹ, nền cho nhiều món ăn Việt",
+      "estimated": false,
+      "class_id": 15,
+      "allergens": [],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "1020",
+        "nin_name": "Bún, tươi",
+        "per_100g": {
+          "kcal": 116,
+          "protein_g": 1.7,
+          "fat_g": 0.9,
+          "carbs_g": 25.3
+        },
+        "serving_g": 150,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bún mắm": {
+      "name_vi": "Bún mắm",
+      "name_en": "Fermented fish noodle soup",
+      "serving": "1 tô đầy đủ",
+      "calories_kcal": 540,
+      "protein_g": 30.0,
+      "carbs_g": 62.0,
+      "fat_g": 18.0,
+      "category": "Món nước",
+      "note": "Đặc sản miền Tây đậm đà mắm cá linh/cá sặc, tôm, mực, thịt quay, cà tím",
+      "estimated": true,
+      "class_id": 16,
+      "allergens": [
+        "cá / nước mắm",
+        "giáp xác (tôm, cua)",
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "bún riêu": {
+      "name_vi": "Bún riêu",
+      "name_en": "Crab paste noodle soup",
+      "serving": "1 tô ≈ 550 g",
+      "calories_kcal": 292,
+      "protein_g": 11.6,
+      "carbs_g": 50.0,
+      "fat_g": 5.0,
+      "category": "Món nước",
+      "note": "Nước dùng vị chua thanh từ cà chua và giấm bỗng, riêu cua đồng béo ngậy",
+      "estimated": true,
+      "class_id": 17,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm",
+        "đậu nành",
+        "trứng"
+      ],
+      "source": {
+        "match": "món gần",
+        "nin_code": "15035",
+        "nin_name": "Bún cua",
+        "per_100g": {
+          "kcal": 53,
+          "protein_g": 2.1,
+          "fat_g": 0.9,
+          "carbs_g": 9.1
+        },
+        "serving_g": 550,
+        "note": "món gần: VDD \"Bún cua\" (bún riêu cua kiểu Bắc)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bún thịt nướng": {
+      "name_vi": "Bún thịt nướng",
+      "name_en": "Grilled pork with rice vermicelli",
+      "serving": "1 tô ≈ 400 g",
+      "calories_kcal": 544,
+      "protein_g": 24.4,
+      "carbs_g": 71.6,
+      "fat_g": 17.6,
+      "category": "Món khô",
+      "note": "Thịt nướng mè sả thơm lừng, chả giò giòn rụm, mỡ hành, đậu phộng, nước mắm chua ngọt",
+      "estimated": true,
+      "class_id": 18,
+      "allergens": [
+        "đậu phộng",
+        "mè",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "món gần",
+        "nin_code": "15034",
+        "nin_name": "Bún chả",
+        "per_100g": {
+          "kcal": 136,
+          "protein_g": 6.1,
+          "fat_g": 4.4,
+          "carbs_g": 17.9
+        },
+        "serving_g": 400,
+        "note": "món gần: VDD \"Bún chả\" (bún + thịt lợn nướng)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "bún đậu mắm tôm": {
+      "name_vi": "Bún đậu mắm tôm",
+      "name_en": "Tofu and pork with fermented shrimp paste",
+      "serving": "1 mẹt vừa ≈ 400 g",
+      "calories_kcal": 604,
+      "protein_g": 12.0,
+      "carbs_g": 81.2,
+      "fat_g": 25.6,
+      "category": "Món mẹt truyền thống",
+      "note": "Đậu hũ rán giòn ngoài mềm trong, chả cốm, nem rán, thịt luộc chấm mắm tôm đánh sủi bọt",
+      "estimated": false,
+      "class_id": 19,
+      "allergens": [
+        "đậu nành",
+        "giáp xác (tôm, cua)"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15036",
+        "nin_name": "Bún đậu",
+        "per_100g": {
+          "kcal": 151,
+          "protein_g": 3,
+          "fat_g": 6.4,
+          "carbs_g": 20.3
+        },
+        "serving_g": 400,
+        "note": "VDD: Bún đậu (chưa tính mắm tôm chấm)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "canh": {
+      "name_vi": "Canh chua",
+      "name_en": "Sour soup with fish/shrimp",
+      "serving": "1 tô canh",
+      "calories_kcal": 210,
+      "protein_g": 18.0,
+      "carbs_g": 18.0,
+      "fat_g": 6.0,
+      "category": "Món canh",
+      "note": "Vị chua thanh từ me/dọc mùng, dứa, cà chua, đậu bắp nấu cùng cá lóc hoặc tôm",
+      "estimated": true,
+      "class_id": 20,
+      "allergens": [
+        "cá / nước mắm",
+        "giáp xác (tôm, cua)"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "cao lầu": {
+      "name_vi": "Cao lầu",
+      "name_en": "Hoi An dry noodle with pork",
+      "serving": "1 tô vừa",
+      "calories_kcal": 490,
+      "protein_g": 26.0,
+      "carbs_g": 60.0,
+      "fat_g": 16.0,
+      "category": "Món đặc sản Hội An",
+      "note": "Sợi mì ngâm nước tro xá xị dai sần sật, thịt xá xíu, tóp mỡ chiên giòn, rau Trà Quế",
+      "estimated": true,
+      "class_id": 21,
+      "allergens": [
+        "đậu nành",
+        "đậu phộng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "cháo lòng": {
+      "name_vi": "Cháo lòng",
+      "name_en": "Pork offal congee",
+      "serving": "1 tô ≈ 500 g",
+      "calories_kcal": 345,
+      "protein_g": 7.0,
+      "carbs_g": 30.0,
+      "fat_g": 22.0,
+      "category": "Món cháo",
+      "note": "Cháo ninh từ nước dùng xương ngọt lịm, dồi tiết luộc, gan, tim, phèo non giòn sần sật",
+      "estimated": false,
+      "class_id": 22,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15042",
+        "nin_name": "Cháo lòng",
+        "per_100g": {
+          "kcal": 69,
+          "protein_g": 1.4,
+          "fat_g": 4.4,
+          "carbs_g": 6
+        },
+        "serving_g": 500,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "chả giò": {
+      "name_vi": "Chả (chả lụa / chả quế)",
+      "name_en": "Vietnamese pork roll / sausage",
+      "serving": "100 g thái lát",
+      "calories_kcal": 205,
+      "protein_g": 16.9,
+      "carbs_g": 1.8,
+      "fat_g": 15.0,
+      "category": "Món mặn ăn kèm",
+      "note": "Thịt nạc giã nhuyễn quết tiêu mắm gói lá chuối hấp giòn dai tự nhiên",
+      "estimated": false,
+      "class_id": 23,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "7069",
+        "nin_name": "Giò lụa, chín",
+        "per_100g": {
+          "kcal": 205,
+          "protein_g": 16.9,
+          "fat_g": 15,
+          "carbs_g": 1.8
+        },
+        "serving_g": 100,
+        "note": "lớp chả giò của ViFood-54 là giò lụa; VDD: Giò lụa, chín",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "cua": {
+      "name_vi": "Cua (cua hấp / sốt)",
+      "name_en": "Crab (steamed / roasted)",
+      "serving": "1 con vừa ≈ 250 g phần ăn được",
+      "calories_kcal": 258,
+      "protein_g": 43.8,
+      "carbs_g": 17.5,
+      "fat_g": 1.5,
+      "category": "Hải sản",
+      "note": "Thịt cua biển ngọt chắc, giàu protein tinh khiết và canxi, ít chất béo",
+      "estimated": false,
+      "class_id": 24,
+      "allergens": [
+        "giáp xác (tôm, cua)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "8033",
+        "nin_name": "Cua bể, tươi",
+        "per_100g": {
+          "kcal": 103,
+          "protein_g": 17.5,
+          "fat_g": 0.6,
+          "carbs_g": 7
+        },
+        "serving_g": 250,
+        "note": "VDD: Cua bể, tươi",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "cá chiên": {
+      "name_vi": "Cá chiên",
+      "name_en": "Fried fish",
+      "serving": "1 khúc ≈ 150 g",
+      "calories_kcal": 196,
+      "protein_g": 38.9,
+      "carbs_g": 0.0,
+      "fat_g": 4.5,
+      "category": "Món mặn",
+      "note": "Cá chiên vàng giòn rụm bên ngoài, thịt bên trong trắng ngọt, chấm mắm gừng hoặc mắm me",
+      "estimated": true,
+      "class_id": 25,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "món gần",
+        "nin_code": "8024008",
+        "nin_name": "Cá rô phi, chiên giòn",
+        "per_100g": {
+          "kcal": 131,
+          "protein_g": 25.92,
+          "fat_g": 3.03,
+          "carbs_g": 0.0
+        },
+        "serving_g": 150,
+        "note": "món gần: VDD \"Cá rô phi, chiên giòn\" (loài cá thực tế khác nhau)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "cơm chiên": {
+      "name_vi": "Cơm chiên",
+      "name_en": "Fried rice",
+      "serving": "1 đĩa ≈ 300 g",
+      "calories_kcal": 594,
+      "protein_g": 18.0,
+      "carbs_g": 65.6,
+      "fat_g": 29.0,
+      "category": "Món cơm",
+      "note": "Cơm rang săn hạt cùng trứng, cà rốt, lạp xưởng, đậu cô ve, hành hoa",
+      "estimated": false,
+      "class_id": 26,
+      "allergens": [
+        "trứng",
+        "đậu nành"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15056",
+        "nin_name": "Cơm rang",
+        "per_100g": {
+          "kcal": 198,
+          "protein_g": 6,
+          "fat_g": 9.65,
+          "carbs_g": 21.85
+        },
+        "serving_g": 300,
+        "note": "VDD: Cơm rang",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "cơm tấm": {
+      "name_vi": "Cơm tấm",
+      "name_en": "Broken rice with grilled pork chop",
+      "serving": "1 đĩa đầy đủ (sườn bì chả)",
+      "calories_kcal": 720,
+      "protein_g": 35.0,
+      "carbs_g": 76.0,
+      "fat_g": 28.0,
+      "category": "Món cơm",
+      "note": "Hạt tấm dẻo bùi ăn cùng sườn nướng mỡ hành, chả trứng hấp, bì heo giòn giòn",
+      "estimated": true,
+      "class_id": 27,
+      "allergens": [
+        "trứng",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "gà luộc": {
+      "name_vi": "Gà luộc",
+      "name_en": "Boiled free-range chicken",
+      "serving": "1 đĩa ≈ 150 g",
+      "calories_kcal": 279,
+      "protein_g": 47.6,
+      "carbs_g": 0.0,
+      "fat_g": 9.8,
+      "category": "Món thịt",
+      "note": "Thịt gà ta thả vườn da vàng óng giòn sần sật, chấm muối tiêu chanh ớt lá chanh",
+      "estimated": false,
+      "class_id": 28,
+      "allergens": [],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "7106002",
+        "nin_name": "Thịt gà, ta, lườn, đùi, luộc",
+        "per_100g": {
+          "kcal": 186,
+          "protein_g": 31.75,
+          "fat_g": 6.5,
+          "carbs_g": 0.0
+        },
+        "serving_g": 150,
+        "note": "VDD: Thịt gà ta, lườn, đùi, luộc",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "gỏi": {
+      "name_vi": "Gỏi (gỏi ngó sen / gỏi đu đủ)",
+      "name_en": "Vietnamese salad",
+      "serving": "1 đĩa vừa",
+      "calories_kcal": 220,
+      "protein_g": 12.0,
+      "carbs_g": 24.0,
+      "fat_g": 7.0,
+      "category": "Món gỏi / khai vị",
+      "note": "Ngó sen giòn sần sật trộn tôm thịt, cà rốt, rau răm, nước mắm giấm đường chua ngọt",
+      "estimated": true,
+      "class_id": 29,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "cá / nước mắm",
+        "đậu phộng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "gỏi cuốn": {
+      "name_vi": "Gỏi cuốn",
+      "name_en": "Fresh spring rolls",
+      "serving": "2 cuốn lớn",
+      "calories_kcal": 190,
+      "protein_g": 10.0,
+      "carbs_g": 28.0,
+      "fat_g": 3.5,
+      "category": "Món khai vị",
+      "note": "Bánh tráng dẻo cuộn tôm tươi, thịt luộc, bún tươi, hẹ, rau thơm chấm tương đen bơ đậu phộng",
+      "estimated": true,
+      "class_id": 30,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "đậu phộng",
+        "đậu nành"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "heo quay": {
+      "name_vi": "Heo quay",
+      "name_en": "Roast pork with crispy skin",
+      "serving": "1 đĩa ≈ 150 g",
+      "calories_kcal": 602,
+      "protein_g": 30.8,
+      "carbs_g": 0.8,
+      "fat_g": 52.8,
+      "category": "Món thịt",
+      "note": "Da nổ phồng rộp giòn tan, thịt mềm mọng nước ướp ngũ vị hương đậm đà",
+      "estimated": true,
+      "class_id": 31,
+      "allergens": [],
+      "source": {
+        "match": "món gần",
+        "nin_code": "7086",
+        "nin_name": "Thịt lợn nửa nạc, nửa mỡ, nướng",
+        "per_100g": {
+          "kcal": 401,
+          "protein_g": 20.5,
+          "fat_g": 35.2,
+          "carbs_g": 0.56
+        },
+        "serving_g": 150,
+        "note": "món gần: VDD \"Thịt lợn nửa nạc nửa mỡ, nướng\" (chưa tính bì giòn)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "hàu": {
+      "name_vi": "Hàu (hàu nướng mỡ hành/phô mai)",
+      "name_en": "Oysters (grilled with scallion oil)",
+      "serving": "4-5 con nướng",
+      "calories_kcal": 260,
+      "protein_g": 16.0,
+      "carbs_g": 9.0,
+      "fat_g": 17.0,
+      "category": "Hải sản",
+      "note": "Hàu sữa béo ngậy nướng than hoa rưới mỡ hành, đậu phộng rang giã nhỏ",
+      "estimated": true,
+      "class_id": 32,
+      "allergens": [
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
+        "đậu phộng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "hủ tiếu": {
+      "name_vi": "Hủ tiếu",
+      "name_en": "Hu Tieu noodle soup",
+      "serving": "1 tô đầy đủ (Nam Vang / Mỹ Tho)",
+      "calories_kcal": 490,
+      "protein_g": 27.0,
+      "carbs_g": 64.0,
+      "fat_g": 14.0,
+      "category": "Món nước / khô",
+      "note": "Sợi hủ tiếu dai trong, tôm, gan, thịt băm, trứng cút trong nước dùng mực nướng ngọt thanh",
+      "estimated": true,
+      "class_id": 33,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
+        "trứng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "lẩu": {
+      "name_vi": "Lẩu (lẩu hải sản / lẩu thái)",
+      "name_en": "Hotpot",
+      "serving": "1 phần ăn kèm nước lẩu (khoảng 300g hỗn hợp)",
+      "calories_kcal": 450,
+      "protein_g": 32.0,
+      "carbs_g": 35.0,
+      "fat_g": 16.0,
+      "category": "Món lẩu",
+      "note": "Nồi nước dùng sôi sùng sục nhúng hải sản, bò tươi, nấm tươi và các loại rau xanh",
+      "estimated": true,
+      "class_id": 34,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)",
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "mì Quảng": {
+      "name_vi": "Mì Quảng",
+      "name_en": "Quang-style turmeric noodle",
+      "serving": "1 tô đầy đủ",
+      "calories_kcal": 510,
+      "protein_g": 28.0,
+      "carbs_g": 62.0,
+      "fat_g": 16.5,
+      "category": "Món sợi miền Trung",
+      "note": "Sợi mì vàng ươm nghệ, nước nhưn sánh đậm đà tôm thịt trứng cút, bánh tráng mè nướng giòn",
+      "estimated": true,
+      "class_id": 35,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "trứng",
+        "đậu phộng",
+        "mè"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "mực": {
+      "name_vi": "Mực (mực hấp / xào / nướng)",
+      "name_en": "Squid / calamari",
+      "serving": "1 đĩa ≈ 150 g",
+      "calories_kcal": 172,
+      "protein_g": 38.2,
+      "carbs_g": 0.0,
+      "fat_g": 2.1,
+      "category": "Hải sản",
+      "note": "Mực tươi giòn sần sật, vị ngọt biển cả tự nhiên, giàu kẽm và protein lành mạnh",
+      "estimated": false,
+      "class_id": 36,
+      "allergens": [
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "8040003",
+        "nin_name": "Mực tươi, hấp",
+        "per_100g": {
+          "kcal": 115,
+          "protein_g": 25.47,
+          "fat_g": 1.41,
+          "carbs_g": 0.0
+        },
+        "serving_g": 150,
+        "note": "VDD: Mực tươi, hấp",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "nem chua": {
+      "name_vi": "Nem chua",
+      "name_en": "Fermented pork roll",
+      "serving": "4–5 chiếc nhỏ ≈ 100 g",
+      "calories_kcal": 125,
+      "protein_g": 20.7,
+      "carbs_g": 3.2,
+      "fat_g": 3.3,
+      "category": "Món ăn vặt / đặc sản",
+      "note": "Thịt heo nạc lên men tự nhiên với thính gạo, bì heo, ớt chỉ thiên và lá đinh lăng thơm nồng",
+      "estimated": false,
+      "class_id": 37,
+      "allergens": [],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "7073",
+        "nin_name": "Nem chua",
+        "per_100g": {
+          "kcal": 125,
+          "protein_g": 20.7,
+          "fat_g": 3.3,
+          "carbs_g": 3.2
+        },
+        "serving_g": 100,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "ngao sò": {
+      "name_vi": "Ngao sò (ngao hấp sả / sò huyết nướng)",
+      "name_en": "Clams / cockles",
+      "serving": "1 tô ≈ 120 g thịt",
+      "calories_kcal": 50,
+      "protein_g": 6.4,
+      "carbs_g": 4.8,
+      "fat_g": 0.5,
+      "category": "Hải sản",
+      "note": "Ngao trắng hấp sả ớt nóng hổi, nước ngọt thanh tự nhiên, thanh nhiệt cơ thể",
+      "estimated": false,
+      "class_id": 38,
+      "allergens": [
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "8066",
+        "nin_name": "Ngao biển trắng",
+        "per_100g": {
+          "kcal": 42,
+          "protein_g": 5.37,
+          "fat_g": 0.44,
+          "carbs_g": 4.03
+        },
+        "serving_g": 120,
+        "note": "VDD: Ngao biển trắng",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "phở": {
+      "name_vi": "Phở (Phở bò / Phở gà)",
+      "name_en": "Vietnamese Pho noodle soup",
+      "serving": "1 tô ≈ 500 g",
+      "calories_kcal": 365,
+      "protein_g": 26.0,
+      "carbs_g": 55.5,
+      "fat_g": 4.5,
+      "category": "Món nước Quốc hồn Quốc túy",
+      "note": "Nước dùng ninh từ xương ống bò quế hồi thảo quả thơm lừng, thịt bò tái mềm mọng",
+      "estimated": false,
+      "class_id": 39,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15065",
+        "nin_name": "Phở bò chín",
+        "per_100g": {
+          "kcal": 73,
+          "protein_g": 5.2,
+          "fat_g": 0.9,
+          "carbs_g": 11.1
+        },
+        "serving_g": 500,
+        "note": "VDD: Phở bò chín",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "rau sống": {
+      "name_vi": "Rau sống",
+      "name_en": "Fresh Vietnamese herbs and greens",
+      "serving": "1 rổ ≈ 100 g",
+      "calories_kcal": 15,
+      "protein_g": 1.2,
+      "carbs_g": 2.4,
+      "fat_g": 0.1,
+      "category": "Rau củ ăn kèm",
+      "note": "Xà lách, rau thơm, húng quế, kinh giới, ngò gai, tía tô, giá đỗ cung cấp chất xơ và vitamin dồi dào",
+      "estimated": true,
+      "class_id": 40,
+      "allergens": [],
+      "source": {
+        "match": "món gần",
+        "nin_code": "4069",
+        "nin_name": "Rau diếp, tươi",
+        "per_100g": {
+          "kcal": 15,
+          "protein_g": 1.2,
+          "fat_g": 0.11,
+          "carbs_g": 2.39
+        },
+        "serving_g": 100,
+        "note": "VDD: Rau diếp (xà lách), tươi – đại diện cho rổ rau sống nhiều loại",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "súp cua": {
+      "name_vi": "Súp cua",
+      "name_en": "Crab meat and egg drop soup",
+      "serving": "1 chén lớn",
+      "calories_kcal": 210,
+      "protein_g": 15.0,
+      "carbs_g": 24.0,
+      "fat_g": 5.5,
+      "category": "Món súp",
+      "note": "Súp sánh đặc bột năng với thịt cua, nấm tuyết, trứng cút, bắp ngọt, rắc ngò tiêu",
+      "estimated": true,
+      "class_id": 41,
+      "allergens": [
+        "giáp xác (tôm, cua)",
+        "trứng"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "thịt bò": {
+      "name_vi": "Thịt bò (bò xào / bò nướng)",
+      "name_en": "Beef (sauteed / grilled)",
+      "serving": "1 đĩa ≈ 120 g",
+      "calories_kcal": 218,
+      "protein_g": 39.0,
+      "carbs_g": 0.0,
+      "fat_g": 6.9,
+      "category": "Món thịt",
+      "note": "Thịt bò mềm đậm đà, giàu sắt và kẽm, tăng cường cơ bắp và năng lượng",
+      "estimated": false,
+      "class_id": 42,
+      "allergens": [],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "7094003",
+        "nin_name": "Thịt bò, bắp, hấp",
+        "per_100g": {
+          "kcal": 182,
+          "protein_g": 32.46,
+          "fat_g": 5.75,
+          "carbs_g": 0.0
+        },
+        "serving_g": 120,
+        "note": "VDD: Thịt bò, bắp, hấp",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "rau luộc": {
+      "name_vi": "Rau luộc",
+      "name_en": "Boiled vegetables",
+      "serving": "1 đĩa ≈ 150 g",
+      "calories_kcal": 40,
+      "protein_g": 4.9,
+      "carbs_g": 5.4,
+      "fat_g": 0.0,
+      "category": "Món rau thanh đạm",
+      "note": "Rau muống, bắp cải, đậu bắp luộc xanh mướt, chấm kho quẹt hoặc nước mắm tỏi ớt",
+      "estimated": false,
+      "class_id": 43,
+      "allergens": [],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "4083002",
+        "nin_name": "Rau muống, luộc",
+        "per_100g": {
+          "kcal": 27,
+          "protein_g": 3.27,
+          "fat_g": 0.0,
+          "carbs_g": 3.57
+        },
+        "serving_g": 150,
+        "note": "VDD: Rau muống, luộc (đại diện)",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "tôm": {
+      "name_vi": "Tôm (tôm hấp / tôm chiên)",
+      "name_en": "Shrimp / prawns",
+      "serving": "1 đĩa ≈ 120 g bóc vỏ",
+      "calories_kcal": 98,
+      "protein_g": 21.1,
+      "carbs_g": 1.1,
+      "fat_g": 1.1,
+      "category": "Hải sản",
+      "note": "Tôm đỏ au ngọt thịt, giàu astaxanthin chống oxy hóa, ít calo và giàu đạm",
+      "estimated": false,
+      "class_id": 44,
+      "allergens": [
+        "giáp xác (tôm, cua)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "8051002",
+        "nin_name": "Tôm biển, luộc",
+        "per_100g": {
+          "kcal": 82,
+          "protein_g": 17.6,
+          "fat_g": 0.9,
+          "carbs_g": 0.9
+        },
+        "serving_g": 120,
+        "note": "VDD: Tôm biển, luộc",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "xôi": {
+      "name_vi": "Xôi xéo",
+      "name_en": "Sticky rice with mung bean and fried shallots",
+      "serving": "1 gói ≈ 200 g",
+      "calories_kcal": 508,
+      "protein_g": 8.6,
+      "carbs_g": 101.8,
+      "fat_g": 7.4,
+      "category": "Món xôi điểm tâm",
+      "note": "Hạt nếp cái hoa vàng dẻo ngậy nghệ, đậu xanh bào mịn mượt, rưới mỡ gà và hành phi vàng giòn",
+      "estimated": false,
+      "class_id": 45,
+      "allergens": [],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15073",
+        "nin_name": "Xôi xéo",
+        "per_100g": {
+          "kcal": 254,
+          "protein_g": 4.3,
+          "fat_g": 3.7,
+          "carbs_g": 50.9
+        },
+        "serving_g": 200,
+        "note": "VDD: Xôi xéo",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "ốc": {
+      "name_vi": "Ốc (ốc luộc / xào me / nướng tiêu)",
+      "name_en": "Snails (boiled / tamarind sauce)",
+      "serving": "1 đĩa ≈ 100 g thịt ốc",
+      "calories_kcal": 84,
+      "protein_g": 11.1,
+      "carbs_g": 8.3,
+      "fat_g": 0.7,
+      "category": "Món ốc vỉa hè",
+      "note": "Thịt ốc giòn sần sật khêu chấm mắm gừng lá chanh sả cay ấm nồng",
+      "estimated": false,
+      "class_id": 46,
+      "allergens": [
+        "nhuyễn thể (mực, ngao, sò, ốc, hàu)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "8041",
+        "nin_name": "Ốc bươu, tươi",
+        "per_100g": {
+          "kcal": 84,
+          "protein_g": 11.1,
+          "fat_g": 0.7,
+          "carbs_g": 8.3
+        },
+        "serving_g": 100,
+        "note": "VDD: Ốc bươu, tươi",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "món ăn khác": {
+      "name_vi": "Món ăn khác",
+      "name_en": "Other Vietnamese food",
+      "serving": "1 khẩu phần vừa",
+      "calories_kcal": 300,
+      "protein_g": 15.0,
+      "carbs_g": 35.0,
+      "fat_g": 10.0,
+      "category": "Món hỗn hợp",
+      "note": "Các món ăn kèm hoặc món truyền thống biến tấu",
+      "estimated": true,
+      "class_id": 47,
+      "allergens": [],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "rau xào": {
+      "name_vi": "Rau xào (rau muống xào tỏi / cải xào)",
+      "name_en": "Stir-fried vegetables with garlic",
+      "serving": "1 đĩa vừa (150g)",
+      "calories_kcal": 140,
+      "protein_g": 3.5,
+      "carbs_g": 8.0,
+      "fat_g": 10.5,
+      "category": "Món rau",
+      "note": "Rau muống xanh mướt xào lửa lớn cùng tỏi đập dập thơm lừng, giòn ngọt tự nhiên",
+      "estimated": true,
+      "class_id": 48,
+      "allergens": [],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "đồ chấm": {
+      "name_vi": "Nước chấm (nước mắm chua ngọt / tương)",
+      "name_en": "Dipping sauce",
+      "serving": "1 chén nhỏ (30ml)",
+      "calories_kcal": 45,
+      "protein_g": 1.2,
+      "carbs_g": 8.5,
+      "fat_g": 0.2,
+      "category": "Gia vị chấm",
+      "note": "Nước mắm cá cơm truyền thống pha đường cát, chanh tươi, tỏi ớt băm nổi trên mặt",
+      "estimated": true,
+      "class_id": 49,
+      "allergens": [
+        "cá / nước mắm"
+      ],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "gà quay": {
+      "name_vi": "Gà quay",
+      "name_en": "Roasted chicken",
+      "serving": "1 đùi / 1 góc tư (150g)",
+      "calories_kcal": 360,
+      "protein_g": 31.0,
+      "carbs_g": 4.0,
+      "fat_g": 24.0,
+      "category": "Món thịt",
+      "note": "Da gà vàng nâu óng mật ong giòn béo, thịt gà thơm mềm ngấm vị tẩm ướp đặc trưng",
+      "estimated": true,
+      "class_id": 50,
+      "allergens": [],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "nem rán": {
+      "name_vi": "Nem rán (chả giò chiên)",
+      "name_en": "Fried spring rolls",
+      "serving": "1 đĩa 4 cuốn ≈ 120 g",
+      "calories_kcal": 174,
+      "protein_g": 5.4,
+      "carbs_g": 17.3,
+      "fat_g": 9.2,
+      "category": "Món chiên",
+      "note": "Cuốn bánh đa nem nhân thịt, miến, mộc nhĩ, chiên vàng",
+      "estimated": false,
+      "class_id": 51,
+      "allergens": [
+        "trứng"
+      ],
+      "source": {
+        "match": "trùng món",
+        "nin_code": "15063",
+        "nin_name": "Nem rán",
+        "per_100g": {
+          "kcal": 145,
+          "protein_g": 4.5,
+          "fat_g": 7.7,
+          "carbs_g": 14.42
+        },
+        "serving_g": 120,
+        "note": "",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    },
+    "món tráng miệng": {
+      "name_vi": "Món tráng miệng",
+      "name_en": "Dessert (fruit / sweet soup)",
+      "serving": "1 phần (~150g)",
+      "calories_kcal": 140,
+      "protein_g": 2.0,
+      "carbs_g": 32.0,
+      "fat_g": 1.0,
+      "category": "Tráng miệng",
+      "note": "Lớp gom: trái cây, chè, bánh ngọt; giá trị trung bình",
+      "estimated": true,
+      "class_id": 52,
+      "allergens": [],
+      "source": {
+        "match": "không có trong bảng",
+        "note": "không có trong Bảng thành phần thực phẩm Việt Nam",
+        "ref": null
+      }
+    },
+    "quẩy": {
+      "name_vi": "Quẩy",
+      "name_en": "Fried dough sticks",
+      "serving": "2 thanh ≈ 60 g",
+      "calories_kcal": 120,
+      "protein_g": 2.2,
+      "carbs_g": 18.5,
+      "fat_g": 4.1,
+      "category": "Món chiên ăn kèm",
+      "note": "Bột mì nhồi chiên phồng, thường ăn kèm phở, cháo, bún riêu",
+      "estimated": false,
+      "class_id": 53,
+      "allergens": [
+        "gluten (lúa mì)"
+      ],
+      "source": {
+        "match": "thực phẩm",
+        "nin_code": "1014",
+        "nin_name": "Bánh quẩy",
+        "per_100g": {
+          "kcal": 200,
+          "protein_g": 3.7,
+          "fat_g": 6.8,
+          "carbs_g": 30.8
+        },
+        "serving_g": 60,
+        "note": "VDD: Bánh quẩy",
+        "ref": "Viện Dinh dưỡng Quốc gia – Bộ Y tế, CSDL tra cứu Bảng thành phần thực phẩm Việt Nam (https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham, truy cập 19/12/2026)"
+      }
+    }
   }
- }
 }

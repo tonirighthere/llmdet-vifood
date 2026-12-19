@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Kiểm thử tự động cho ViFood-54 demo (core, VLM cache/lint, handlers Tab 1-5 và bảo mật HTML)."""
+import json
+import os
+import sys
+import types
+
+import gradio as gr
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import vifood54_core as core  # noqa: E402
+import vifood54_vlm as vlm_mod  # noqa: E402
+import app_vifood54 as app  # noqa: E402
+
+
+def _model(short):
+    for k in core.MODELS:
+        if app.short_model(k).split(' (', 1)[0].strip() == short:
+            return k
+    raise KeyError(short)
+
+
+def _rgb(w=320, h=240):
+    rng = np.random.default_rng(42)
+    return rng.integers(0, 255, size=(h, w, 3), dtype=np.uint8)
+
+
+# ───────────────────────────── vifood54_core ─────────────────────────────
+
+def test_model_registry_and_flags():
+    assert app.short_model(next(iter(core.MODELS))) == 'B3b-EN-lr'
+    for expected in ('B3b-EN-lr', 'B3b2-EN-lr', 'B1-EN-lr', 'B1ft-EN-lr', 'B0'):
+        _model(expected)
+    assert core.supports_caption(_model('B3b-EN-lr')) is True
+    assert core.supports_caption(_model('B3b2-EN-lr')) is True
+    assert core.supports_caption(_model('B5b-EN-lr')) is True
+    assert core.supports_caption(_model('B1-EN-lr')) is False
+    assert core.supports_caption(_model('B1ft-EN-lr')) is False
+    assert core.supports_caption(_model('B0')) is False
+    assert core.is_en(_model('B3b-EN-lr')) is True
+    assert len(core.CLASS_NAMES) == 54
+    assert len(core.PROMPT_EN) == 54
+
+
+def test_en_forms_roundtrip_and_compound_plurals():
+    assert len(core._EN_FORM2CLS) >= 150
+    for cls in core.CLASS_NAMES:
+        hits = core.parse_sentence_en(f'A serving of {core.PROMPT_EN[cls]} is on the table.')
+        assert cls in {h['name'] for h in hits}, f'Failed EN roundtrip for {cls}'
+
+    plurals = {
+        'Two plates of clams and scallops are on the left.': 'ngao sò',
+        'Baskets of fresh herbs and greens sit on the right.': 'rau sống',
+        'Steamed tapioca dumplings are in the center.': 'bánh bột lọc',
+        'Two pho noodle soups are here.': 'phở',
+    }
+    for sent, expected in plurals.items():
+        assert expected in {h['name'] for h in core.parse_sentence_en(sent)}
+
+
+def test_ground_deduplicates_vi_and_en_and_respects_top1_thr(monkeypatch):
+    seen = []
+
+    def fake_run(model_name, img_rgb, text, tokens_positive=None):
+        seen.append((model_name, text, tokens_positive))
+        boxes = np.array([[10.0, 10.0, 100.0, 100.0], [120.0, 10.0, 220.0, 100.0]], dtype=np.float32)
+        scores = np.array([0.25, 0.45], dtype=np.float32)
+        labels = np.array([0, 1], dtype=np.int64)
+        return boxes, scores, labels
+
+    monkeypatch.setattr(core, '_run', fake_run)
+    img = _rgb()
+    m_b3b = _model('B3b-EN-lr')
+
+    ents_vi, items_vi = core.ground(img, m_b3b, 'Bên trái có phở, bên phải cũng có phở và đồ chấm.', thr=0.3, top1_thr=0.1)
+    assert [e['name'] for e in ents_vi] == ['phở', 'đồ chấm']
+    assert len(seen[-1][2]) == 2  # mỗi lớp 1 entity span list
+    assert len(items_vi) == 2
+
+    ents_en, _ = core.ground(
+        img, m_b3b,
+        'On the left is pho noodle soup, and on the right is pho noodle soup with dipping sauce.',
+        thr=0.3, top1_thr=0.1,
+    )
+    assert [e['name'] for e in ents_en] == ['phở', 'đồ chấm']
+    assert len(seen[-1][2][0]) == 2  # phở nhắc 2 lần -> 2 spans gộp chung 1 entity
+
+    # top1_thr=0.3 phải lọc box điểm 0.25 của entity 0
+    _, strict_items = core.ground(img, m_b3b, 'Phở và đồ chấm.', thr=0.3, top1_thr=0.3)
+    assert [it['name'] for it in strict_items] == ['đồ chấm']
+
+
+def test_nutrition_and_draw_edge_cases():
+    nut = core.Nutrition()
+    assert nut.kind('đồ chấm') == 'dip'
+    assert nut.kind('phở') == 'bowl'
+    assert nut.kind('rau sống') == 'side'
+    assert nut.kind('cơm tấm') == 'plate'
+    p1 = nut.portion('phở', [10, 10, 200, 180], (240, 320, 3))
+    p2 = nut.portion('đồ chấm', [5, 5, 40, 40], (240, 320, 3))
+    summary = nut.summarize([p1, p2])
+    assert summary['kcal'] == round(p1['kcal'] + p2['kcal'], 1)
+
+    img = _rgb(80, 60)
+    empty_out = core.draw(img, [], [])
+    assert empty_out.shape == img.shape
+    np.testing.assert_array_equal(empty_out, img)
+
+    items = [
+        {'name': 'phở', 'box': [-50.0, -20.0, 500.0, 500.0], 'score': 0.91},
+        {'name': 'bún đậu mắm tôm', 'box': [0.0, 0.0, 79.0, 59.0], 'score': 0.55},
+    ]
+    labels = ['#1 phở · 0,91', '#2 bún đậu mắm tôm · 0,55']
+    drawn = core.draw(img, items, labels)
+    assert drawn.shape == img.shape and drawn.dtype == np.uint8
+
+    tiny = _rgb(3, 3)
+    tiny_drawn = core.draw(tiny, [{'name': 'phở', 'box': [10, 10, 20, 20], 'score': 0.5}], ['#1 phở'])
+    assert tiny_drawn.shape == tiny.shape
+
+
+def test_local_path_resolution(tmp_path, monkeypatch):
+    root_dir = tmp_path / 'remote'
+    local_dir = tmp_path / 'local'
+    src = root_dir / 'work_dirs' / 'w.pth'
+    dst = local_dir / 'work_dirs' / 'w.pth'
+    src.parent.mkdir(parents=True)
+    dst.parent.mkdir(parents=True)
+    src.write_bytes(b'remote-data')
+    dst.write_bytes(b'remote-data')
+
+    monkeypatch.setattr(core, 'ROOT', str(root_dir))
+    monkeypatch.setattr(core, 'LOCAL_ROOT', str(local_dir))
+    assert core.local_path(str(src)) == str(src)  # chưa có .sync_done -> không dùng
+
+    (local_dir / '.sync_done').write_text('ok', encoding='utf-8')
+    assert core.local_path(str(src)) == str(dst)
+
+    dst.write_bytes(b'mismatch')
+    assert core.local_path(str(src)) == str(src)  # lệch dung lượng -> quay về ổ gốc
+
+
+# ───────────────────────────── vifood54_vlm ─────────────────────────────
+
+def test_exact_class_vs_substring_leak():
+    assert vlm_mod._exact_class('bánh tráng') == 'bánh tráng'
+    assert vlm_mod._exact_class('  Rice   Paper ') == 'bánh tráng'
+    assert vlm_mod._exact_class('nước chấm') == 'đồ chấm'
+    assert vlm_mod._exact_class('cá tươi nhúng lẩu') is None
+
+
+def test_describe_promotes_exact_other_and_persists_disk_cache(tmp_path, monkeypatch):
+    cache_file = tmp_path / 'vlm_cache.json'
+    monkeypatch.setattr(vlm_mod, 'CACHE_PATH', str(cache_file))
+    vlm_mod.clear_cache(disk=True)
+
+    calls = {'n': 0}
+
+    class _FakeModels:
+        def generate_content(self, **kwargs):
+            calls['n'] += 1
+            payload = {
+                'dishes': [{'name': 'phở', 'count': '2 tô', 'position': 'chính giữa'}],
+                'other': [
+                    {'name_vi': 'bánh tráng', 'name_en': 'rice paper'},
+                    {'name_vi': 'cá tươi nhúng lẩu', 'name_en': 'fresh fish slices'},
+                ],
+                'caption': 'Ở chính giữa có hai tô phở.',
+                'caption_en': 'Two bowls of pho noodle soup are in the center.',
+                'description': 'Bữa ăn có phở và đồ nhúng.',
+            }
+            return types.SimpleNamespace(text=json.dumps(payload, ensure_ascii=False))
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            self.models = _FakeModels()
+
+    fake_types = types.ModuleType('google.genai.types')
+    fake_types.HttpOptions = lambda **kw: kw
+    fake_types.GenerateContentConfig = lambda **kw: kw
+    fake_types.AutomaticFunctionCallingConfig = lambda **kw: kw
+    fake_genai = types.ModuleType('google.genai')
+    fake_genai.Client = _FakeClient
+    fake_genai.types = fake_types
+    fake_google = types.ModuleType('google')
+    fake_google.__path__ = []
+    fake_google.genai = fake_genai
+    monkeypatch.setitem(sys.modules, 'google', fake_google)
+    monkeypatch.setitem(sys.modules, 'google.genai', fake_genai)
+    monkeypatch.setitem(sys.modules, 'google.genai.types', fake_types)
+    monkeypatch.setattr(vlm_mod, 'load_api_key', lambda: 'super-secret-api-key-test')
+
+    img = _rgb(160, 120)
+    r1 = vlm_mod.describe(img)
+    assert calls['n'] == 1
+    assert r1['cached'] is False
+    assert r1['error'] is None
+    names = [d['name'] for d in r1['dishes']]
+    assert 'phở' in names and 'bánh tráng' in names
+    assert r1['other'] == ['cá tươi nhúng lẩu']
+    assert cache_file.is_file()
+    raw_cache = cache_file.read_text(encoding='utf-8')
+    assert 'super-secret-api-key-test' not in raw_cache
+
+    # Xóa RAM cache, đọc lại từ đĩa -> không gọi lại Gemini
+    vlm_mod.clear_cache(disk=False)
+    r2 = vlm_mod.describe(img)
+    assert calls['n'] == 1
+    assert r2['cached'] is True
+    assert {d['name'] for d in r2['dishes']} == {'phở', 'bánh tráng'}
+    vlm_mod.clear_cache(disk=True)
+
+
+def test_describe_missing_key(monkeypatch):
+    vlm_mod.clear_cache(disk=False)
+    monkeypatch.setattr(vlm_mod, 'load_api_key', lambda: None)
+    r = vlm_mod.describe(_rgb(80, 60))
+    assert r['error']
+    assert r['dishes'] == []
+    assert r['other_open'] == []
+
+
+def test_prepare_caption_vi_truncation_and_lint():
+    cap, warns = vlm_mod.prepare_caption(
+        'Món ăn rất thơm ngon và hấp dẫn. Bên trái có một tô phở.',
+        dishes=[{'name': 'phở', 'count': 1, 'position': 'bên trái'},
+                {'name': 'gỏi cuốn', 'count': 2, 'position': 'bên phải'}],
+    )
+    assert 'thơm ngon' not in cap
+    assert 'phở' in cap and 'gỏi cuốn' in cap
+    assert any('gỏi cuốn' in w for w in warns)
+
+    # Double dot + nhiều câu dài hơn 250 token: không bị xóa trắng toàn bộ caption
+    long_cap, long_warns = vlm_mod.prepare_caption(
+        'Bên trái có một tô phở.. ' + ' '.join(['Ở góc bàn đặt một chiếc bát men trắng nhỏ.'] * 35),
+        dishes=[{'name': 'phở', 'count': 1, 'position': 'bên trái'}],
+    )
+    assert long_cap
+    assert 'phở' in long_cap
+    assert vlm_mod._linter().n_tokens(long_cap) <= vlm_mod.MAX_TOKENS
+    assert any('quá dài' in w for w in long_warns)
+
+
+def test_prepare_caption_en_lint_and_missing_dish():
+    cap, warns = vlm_mod.prepare_caption_en(
+        'The meal looks delicious and cozy. A bowl of pho noodle soup is in the center. Sweet potato pieces sit nearby.',
+        dishes=[{'name': 'phở', 'count': 1, 'position': 'chính giữa'},
+                {'name': 'bánh tráng', 'count': 1, 'position': 'bên phải'}],
+    )
+    assert 'delicious and cozy' not in cap
+    assert 'pho noodle soup' in cap
+    assert 'rice paper' in cap
+    assert 'Sweet potato' in cap
+    assert any('bánh tráng' in w for w in warns)
+
+    _, taste_warns = vlm_mod.prepare_caption_en('A delicious bowl of pho noodle soup is on the left.', dishes=[])
+    assert any('delicious' in w for w in taste_warns)
+
+
+# ───────────────────────────── app_vifood54 ─────────────────────────────
+
+def test_input_validation_and_prep_image():
+    with pytest.raises(gr.Error):
+        app._need_image(None)
+    assert app._clamp_thr('bad') == 0.3
+    assert app._clamp_thr(9.5) == 0.95
+    assert app._clamp_thr(-1.0) == 0.05
+    assert len(app._clean_text('  ' + 'a' * 3000 + '  ')) == app.MAX_TEXT_LEN
+
+    rgba_big = np.full((1200, 2400, 4), 200, dtype=np.uint8)
+    out = app._prep_image(rgba_big, max_side=1600)
+    assert out.shape == (800, 1600, 3) and out.dtype == np.uint8
+
+    gray = np.full((40, 50), 128, dtype=np.uint8)
+    assert app._prep_image(gray).shape == (40, 50, 3)
+
+
+def test_ground_caption_fixes_and_od_routing(monkeypatch):
+    seen = []
+
+    def fake_ground(img, model_name, sentence, thr=0.3, top1_thr=0.1):
+        seen.append((model_name, sentence, thr, top1_thr))
+        return [{'name': 'bánh xèo', 'surface': 'sizzling crepe', 'span': [0, 14]}], [
+            {'name': 'bánh xèo', 'surface': 'sizzling crepe', 'entity': 0, 'box': [10, 10, 100, 100], 'score': 0.88}
+        ]
+
+    monkeypatch.setattr(core, 'ground', fake_ground)
+    img = _rgb()
+    dishes = [{'name': 'bánh xèo', 'count': 1, 'position': 'chính giữa'}]
+    m_b3b = _model('B3b-EN-lr')
+    m_b1ft = _model('B1ft-EN-lr')
+
+    # Caption EN thiếu đúng từ khóa EN nhưng vẫn phải ở nhánh EN, không ghép câu tiếng Việt
+    cap, _, items, use_en = app._ground_caption(
+        img, 'On the table is a golden crispy pancake.', dishes, 0.35, m_b3b, only_listed=True, top1_thr=0.35
+    )
+    assert use_en is True
+    assert 'Có 1 phần' not in cap
+    assert 'sizzling crepe' in cap
+    assert seen[-1][3] == 0.35 and len(items) == 1
+
+    # Mô hình chỉ học OD (B1ft-EN-lr) phải rút về prompt tên món chuẩn
+    od_prompt, od_warns, _, _ = app._ground_caption(
+        img, 'A long morphology description...', dishes, 0.3, m_b1ft, only_listed=True, top1_thr=0.3
+    )
+    assert od_prompt == 'sizzling crepe.'
+    assert any('chỉ học OD' in w for w in od_warns)
+
+
+def test_handlers_end_to_end_and_xss(monkeypatch):
+    img = _rgb()
+    m_b3b = _model('B3b-EN-lr')
+    m_b1 = _model('B1-EN-lr')
+    monkeypatch.setattr(core, 'is_loaded', lambda name: True)
+    monkeypatch.setattr(core, 'is_siglip_loaded', lambda: True)
+    monkeypatch.setattr(core, 'detect', lambda im, m, thr=0.3: [{'name': 'phở', 'box': [10, 10, 150, 140], 'score': 0.82}])
+    monkeypatch.setattr(core, 'detect_open', lambda *a, **kw: [])
+    monkeypatch.setattr(
+        core, 'ground',
+        lambda im, m, s, thr=0.3, top1_thr=0.1: (
+            [{'name': 'phở', 'surface': 'phở' if not core.is_english_text(s) else 'pho noodle soup', 'entity': 0, 'span': [0, 3]}],
+            [{'name': 'phở', 'surface': 'phở', 'entity': 0, 'box': [10, 10, 150, 140], 'score': 0.85}],
+        ),
+    )
+
+    # 1. Offline mode
+    vis, nut_html, info, vlm_html, cap, state = app.run_detect(img, 0.3, m_b3b, offline=True)
+    assert vis.shape == img.shape and state['offline'] is True and cap == ''
+    assert 'Detector 54 lớp' in info
+
+    # 2. Online mode với payload chứa <script> từ VLM
+    xss_vlm = {
+        'dishes': [{'name': 'phở', 'count': 1, 'position': 'chính giữa', 'raw': 'phở'}],
+        'other': ['<script>alert(1)</script>'],
+        'other_open': [{'name_vi': '<script>alert(1)</script>', 'name_en': 'bad'}],
+        'caption': 'Có một tô phở <script>alert(1)</script>.',
+        'caption_en': 'A bowl of pho noodle soup is in the center.',
+        'description': '<script>alert(1)</script>',
+        'model': 'gemini-mock', 'ms': 12.0, 'cached': False, 'error': None,
+    }
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: dict(xss_vlm))
+    vis, nut_html, info, vlm_html, cap, state = app.run_detect(img, 0.3, m_b3b, offline=False)
+    assert '<script>' not in vlm_html and '<script>' not in info and '&lt;script&gt;' in vlm_html
+    assert 'Gemini + Caption EN' in info
+
+    # 3. Online OD-only model mode + restore_caption
+    _, _, info_od, _, cap_od, state_od = app.run_detect(img, 0.3, m_b1, offline=False)
+    assert 'Tên món (OD)' in info_od
+    assert cap_od == 'pho noodle soup.'
+    assert app.restore_caption(state_od, m_b1, 'x') == 'pho noodle soup.'
+    assert app.clear_detect_state() == (None, '')
+
+    # 4. Fallback khi Gemini lỗi
+    err_vlm = dict(xss_vlm, error='429 ResourceExhausted <script>alert(9)</script>')
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: err_vlm)
+    _, _, info_fb, vlm_fb, _, _ = app.run_detect(img, 0.3, m_b3b, offline=False)
+    assert 'Dự phòng' in info_fb and '<script>' not in vlm_fb
+
+    # 5. Recaption
+    _, _, info_re, _, _, _ = app.run_recaption(img, 'A bowl of pho noodle soup is here.', 0.3, m_b3b, state)
+    assert 'Theo caption đã sửa' in info_re
+
+    # 6. Tab 2: Grounding + XSS + unknown dish
+    _, g_info, g_tbl = app.run_ground(img, 'Ở giữa có tô phở <script>alert(2)</script>.', 0.35, m_b3b)
+    assert '<script>' not in g_tbl and '<script>' not in g_info and '&lt;script&gt;' in g_tbl
+
+    monkeypatch.setattr(core, 'ground', lambda im, m, s, thr=0.3, top1_thr=0.1: ([], []))
+    _, g_info0, g_tbl0 = app.run_ground(img, 'Pizza phô mai không có trong danh mục', 0.35, m_b3b)
+    assert '0 cụm khớp' in g_info0 and 'Từ điển món' in g_tbl0
+
+    # 7. Tab 3: OV khi det có box nhưng SigLIP đẩy xuống dưới ngưỡng
+    ov_name = next(iter(core.OV_MODELS))
+    det_only = [{'name': 'phở', 'box': [1, 1, 20, 20], 'score': 0.35, 'det_name': 'phở', 'det_score': 0.35,
+                 'sig_name': 'cơm tấm', 'sig_p': 0.1, 'novel': False}]
+    monkeypatch.setattr(core, 'detect_ov', lambda im, m, thr=0.3: (det_only, []))
+    _, _, o_info, _, o_tbl = app.run_ov(img, 0.3, ov_name)
+    assert '1 box' in o_info and 'trộn hình học' in o_tbl
+
+    # 8. Tab 5: Dictionary filter & row select
+    rows, names, detail = app.on_dict_filter('novel', '')
+    assert len(names) == 8 and len(rows) == 8 and names[0].capitalize() in detail
+    evt = gr.SelectData(target=None, data={'index': (0, 0), 'value': rows[0][0], 'row_value': rows[0]})
+    assert names[0].capitalize() in app.on_dict_select(evt, names)

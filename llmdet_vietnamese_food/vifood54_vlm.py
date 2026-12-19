@@ -11,11 +11,13 @@ API key: biến môi trường GEMINI_API_KEY / GOOGLE_API_KEY, hoặc file `.en
 này (đã gitignore). Không có key mặc định trong mã, key không được in ra log.
 Ảnh được gửi lên Google Gemini API; kết quả được nhớ theo hash ảnh trong phiên chạy.
 """
+import copy
 import hashlib
 import io
 import json
 import os
 import re
+import threading
 import time
 
 from PIL import Image
@@ -28,6 +30,15 @@ _NO_SAMPLING = {'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-flash-lates
 TIMEOUT_S = int(os.environ.get('GEMINI_TIMEOUT_S', 45))  # mỗi model
 BUDGET_S = int(os.environ.get('GEMINI_BUDGET_S', 60))  # tổng mọi lần thử, quá thì bỏ (rơi về prompt 54 lớp)
 _CACHE = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_LOADED = False
+CACHE_VERSION = 2
+MAX_CACHE_ENTRIES = 500
+# Cache Gemini để trên ổ local (ổ mạng SMB hay treo); không có thư mục local thì về work_dirs/ của repo.
+CACHE_PATH = os.environ.get('VIFOOD_VLM_CACHE') or os.path.join(
+    core.LOCAL_ROOT if core.LOCAL_ROOT and os.path.isdir(core.LOCAL_ROOT) else os.path.join(core.ROOT, 'work_dirs'),
+    'vlm_cache.json')
+_CACHE_FIELDS = ('dishes', 'other', 'other_open', 'caption', 'caption_en', 'description', 'model', 'ms', 'error')
 
 
 def load_api_key():
@@ -104,34 +115,128 @@ def _hash(pil):
     return hashlib.sha1(buf.getvalue()).hexdigest()
 
 
+def _build_exact_lookup():
+    owners = {}
+    for c in core.TAXONOMY:
+        for a in c.get('aliases') or ():
+            low = ' '.join(a.split()).strip().lower()
+            if low:
+                owners.setdefault(low, []).append(c['name'])
+    lookup = {low: cs[0] for low, cs in owners.items() if len(cs) == 1}
+    for c in core.TAXONOMY:
+        en = ' '.join(core.PROMPT_EN.get(c['name'], '').split()).strip().lower()
+        if en:
+            lookup[en] = c['name']
+    for c in core.TAXONOMY:
+        lookup[c['name'].strip().lower()] = c['name']
+    return lookup
+
+
+_EXACT_LOOKUP = _build_exact_lookup()
+
+
+def _exact_class(name):
+    """Khớp đúng tên lớp (VI/EN) hoặc alias đơn nghĩa; tránh khớp chuỗi con kéo nhầm món `other`."""
+    if not name:
+        return None
+    s = ' '.join(str(name).split()).strip()
+    if s in core.BY_NAME:
+        return s
+    return _EXACT_LOOKUP.get(s.lower())
+
+
 def _to_class(name):
     """Tên Gemini trả -> tên lớp (khớp đúng, rồi qua tên gọi khác/cụm con)."""
-    if name in core.BY_NAME:
-        return name
-    low = name.strip().lower()
-    for c in core.CLASS_NAMES:
-        if c.lower() == low:
-            return c
-    hits = core.parse_sentence(name)
+    cls = _exact_class(name)
+    if cls is not None:
+        return cls
+    hits = core.parse_sentence(str(name or ''))
     return hits[0]['name'] if hits else None
 
 
+def _ensure_cache_loaded_locked():
+    global _CACHE_LOADED
+    if _CACHE_LOADED:
+        return
+    _CACHE_LOADED = True
+    if not os.path.isfile(CACHE_PATH):
+        return
+    try:
+        with open(CACHE_PATH, encoding='utf-8') as f:
+            payload = json.load(f)
+        if not isinstance(payload, dict) or payload.get('version') != CACHE_VERSION:
+            return
+        entries = payload.get('entries')
+        if not isinstance(entries, dict):
+            return
+        for k, v in entries.items():
+            if isinstance(k, str) and isinstance(v, dict) and k not in _CACHE:
+                _CACHE[k] = {field: copy.deepcopy(v[field]) for field in _CACHE_FIELDS if field in v}
+        while len(_CACHE) > MAX_CACHE_ENTRIES:
+            _CACHE.pop(next(iter(_CACHE)))
+    except Exception as e:
+        print(f'[vifood54_vlm] bỏ qua cache hỏng ({type(e).__name__}): {e}', flush=True)
+
+
+def _save_cache_locked():
+    while len(_CACHE) > MAX_CACHE_ENTRIES:
+        _CACHE.pop(next(iter(_CACHE)))
+    try:
+        os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
+        tmp = f'{CACHE_PATH}.{os.getpid()}.{threading.get_ident()}.tmp'
+        payload = {
+            'version': CACHE_VERSION,
+            'entries': {k: {f: v.get(f) for f in _CACHE_FIELDS} for k, v in _CACHE.items()},
+        }
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, CACHE_PATH)
+    except Exception as e:
+        print(f'[vifood54_vlm] không lưu được cache đĩa ({type(e).__name__}): {e}', flush=True)
+
+
+def clear_cache(disk=False):
+    """Xóa cache VLM trong RAM (và trên đĩa nếu disk=True)."""
+    global _CACHE_LOADED
+    with _CACHE_LOCK:
+        _CACHE.clear()
+        _CACHE_LOADED = False
+        if disk and os.path.exists(CACHE_PATH):
+            try:
+                os.remove(CACHE_PATH)
+            except OSError:
+                pass
+
+
+def _count(v):
+    """count của Gemini -> số nguyên 1..20 (có lúc trả "2", "2 tô", 2.0 hoặc null)."""
+    m = re.search(r'\d+', str(v if v is not None else ''))
+    return max(1, min(20, int(m.group()))) if m else 1
+
+
 def describe(img_rgb):
-    """-> dict(dishes=[{'name','count','position','raw'}], other=[str], caption, description,
-    model, ms, cached, error)."""
+    """-> dict(dishes=[{'name','count','position','raw'}], other=[str], other_open=[{'name_vi','name_en'}],
+    caption, caption_en, description, model, ms, cached, error)."""
+    t0 = time.time()
     pil = Image.fromarray(img_rgb).convert('RGB')
     pil.thumbnail((1280, 1280))
     key = _hash(pil)
-    if key in _CACHE:
-        return dict(_CACHE[key], cached=True)
+    with _CACHE_LOCK:
+        _ensure_cache_loaded_locked()
+        if key in _CACHE:
+            _CACHE[key] = _CACHE.pop(key)  # cập nhật LRU
+            out = copy.deepcopy(_CACHE[key])
+            out['cached'] = True
+            return out
     api_key = load_api_key()
     if not api_key:
-        return dict(dishes=[], other=[], caption='', caption_en='', description='', model=None, ms=0, cached=False,
+        return dict(dishes=[], other=[], other_open=[], caption='', caption_en='', description='', model=None,
+                    ms=(time.time() - t0) * 1000, cached=False,
                     error='Chưa có API key Gemini (đặt GEMINI_API_KEY hoặc file .gemini_key).')
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_S * 1000))
-    t0, last = time.time(), ''
+    last = ''
     for m in MODELS + MODELS[:1]:  # hết lượt thì thử lại model đầu sau 3 s (503 thường thoáng qua)
         if last and time.time() - t0 > BUDGET_S:
             break
@@ -145,82 +250,152 @@ def describe(img_rgb):
                 config=types.GenerateContentConfig(
                     response_mime_type='application/json', **({} if m in _NO_SAMPLING else {'temperature': 0.0}),
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
-            data = json.loads(re.sub(r'^```(json)?|```$', '', res.text.strip()).strip())
+            data = json.loads(re.sub(r'^```(json)?|```$', '', (res.text or '').strip()).strip())
+            if isinstance(data, list) and data and isinstance(data[0], dict):  # đôi khi Gemini bọc kết quả trong mảng
+                data = data[0]
+            if not isinstance(data, dict):
+                raise ValueError('JSON Gemini trả về không phải object')
         except Exception as e:  # thử model tiếp theo
             code = re.search(r'\b(4\d\d|5\d\d)\b', str(e))
             last = f"{m}: {code.group(1) + ' ' if code else ''}{type(e).__name__}"
             print(f'[vifood54_vlm] {last}: {str(e)[:100]}', flush=True)
             continue
         dishes, other, other_open = {}, [], []
-        for o in data.get('other') or []:  # món ngoài 54 lớp: chuỗi (bản cũ) hoặc {name_vi, name_en}
-            vi = (o.get('name_vi') or o.get('name') or '').strip() if isinstance(o, dict) else str(o).strip()
-            en = (o.get('name_en') or '').strip() if isinstance(o, dict) else ''
-            if vi and vi not in other:
-                other.append(vi)
-                other_open.append({'name_vi': vi, 'name_en': en})
         for d in data.get('dishes') or []:
-            raw = d.get('name', '') if isinstance(d, dict) else str(d)
+            raw = str(d.get('name', '') if isinstance(d, dict) else d).strip()
             cls = _to_class(raw)
             if cls is None:
                 if raw and raw not in other:
                     other.append(raw)
                     other_open.append({'name_vi': raw, 'name_en': ''})
                 continue
-            cnt = int(d.get('count', 1) or 1) if isinstance(d, dict) else 1
+            cnt = _count(d.get('count')) if isinstance(d, dict) else 1
             if cls in dishes:
                 dishes[cls]['count'] += cnt
             else:
                 dishes[cls] = {'name': cls, 'count': cnt, 'raw': raw,
-                               'position': d.get('position', '') if isinstance(d, dict) else ''}
+                               'position': str(d.get('position') or '').strip() if isinstance(d, dict) else ''}
+        for o in data.get('other') or []:  # món ngoài 54 lớp: chuỗi (bản cũ) hoặc {name_vi, name_en}
+            vi = (o.get('name_vi') or o.get('name') or '').strip() if isinstance(o, dict) else str(o).strip()
+            en = (o.get('name_en') or '').strip() if isinstance(o, dict) else ''
+            cls = _exact_class(vi) or _exact_class(en)
+            if cls is not None:
+                if cls not in dishes:
+                    dishes[cls] = {'name': cls, 'count': 1, 'raw': vi or en, 'position': ''}
+                continue
+            if vi and vi not in other:
+                other.append(vi)
+                other_open.append({'name_vi': vi, 'name_en': en})
         out = dict(dishes=list(dishes.values()), other=other, other_open=other_open, caption=str(data.get('caption') or '').strip(),
                    caption_en=str(data.get('caption_en') or '').strip(),
-                   description=data.get('description', ''),
+                   description=str(data.get('description') or ''),
                    model=m, ms=(time.time() - t0) * 1000, cached=False, error=None)
-        _CACHE[key] = out
+        with _CACHE_LOCK:
+            _ensure_cache_loaded_locked()
+            _CACHE[key] = {f: copy.deepcopy(out[f]) for f in _CACHE_FIELDS}
+            _save_cache_locked()
         return out
-    return dict(dishes=[], other=[], caption='', caption_en='', description='', model=None, ms=(time.time() - t0) * 1000,
+    return dict(dishes=[], other=[], other_open=[], caption='', caption_en='', description='', model=None, ms=(time.time() - t0) * 1000,
                 cached=False, error=f'Gọi Gemini thất bại ({last}; 503 = Google quá tải, 429 = hết quota).')
 
 
 # ───────────────────────────── caption -> prompt grounding ─────────────────────────────
 
 MAX_TOKENS = 250  # 256 token BERT trừ [CLS]/[SEP]; dài hơn thì điểm ra NaN
+_TOKENIZER = None
 _LINTER = None
+_LINTER_EN = None
+_LINT_LOCK = threading.Lock()
+
+
+def _init_linters():
+    global _TOKENIZER, _LINTER, _LINTER_EN
+    if _LINTER is not None and _LINTER_EN is not None:
+        return
+    with _LINT_LOCK:
+        if _LINTER is not None and _LINTER_EN is not None:
+            return
+        import sys
+        from transformers import AutoTokenizer
+        cap_dir = os.path.join(core.ROOT, 'scripts/vifood54/captions')
+        if cap_dir not in sys.path:
+            sys.path.insert(0, cap_dir)
+        from lint import CaptionLinter, TASTE_ALLOW_EN, TASTE_WORDS_EN
+        if _TOKENIZER is None:
+            _TOKENIZER = AutoTokenizer.from_pretrained(core.local_path(os.path.join(core.ROOT, 'huggingface/bert-base-uncased')))
+        if _LINTER is None:
+            _LINTER = CaptionLinter(_TOKENIZER, core.CLASS_NAMES, max_tokens=MAX_TOKENS)
+        if _LINTER_EN is None:
+            _LINTER_EN = CaptionLinter(
+                _TOKENIZER, [core.PROMPT_EN[c] for c in core.CLASS_NAMES],
+                max_tokens=MAX_TOKENS, taste_words=TASTE_WORDS_EN, taste_allow=TASTE_ALLOW_EN,
+            )
 
 
 def _linter():
-    global _LINTER
-    if _LINTER is None:
-        import sys
-        from transformers import AutoTokenizer
-        sys.path.insert(0, os.path.join(core.ROOT, 'scripts/vifood54/captions'))
-        from lint import CaptionLinter
-        tok = AutoTokenizer.from_pretrained(os.path.join(core.ROOT, 'huggingface/bert-base-uncased'))
-        _LINTER = CaptionLinter(tok, core.CLASS_NAMES, max_tokens=MAX_TOKENS)
+    _init_linters()
     return _LINTER
+
+
+def _linter_en():
+    _init_linters()
+    return _LINTER_EN
 
 
 def _spans(text):
     return [(e['span'][0], e['span'][1], e['surface']) for e in core.parse_sentence(text)]
 
 
+def _spans_en(text):
+    return [(e['span'][0], e['span'][1], e['surface']) for e in core.parse_sentence_en(text)]
+
+
+def _split_sents(caption):
+    raw = [x.strip() for x in re.split(r'(?<=[.!?])\s+', ' '.join((caption or '').split())) if x.strip()]
+    return [x if x[-1] in '.!?' else x + '.' for x in raw]
+
+
+def _truncate_sentences(sents, extra_sents, n_tokens):
+    trimmed = False
+    while len(sents) + len(extra_sents) > 1 and n_tokens(' '.join(sents + extra_sents)) > MAX_TOKENS:
+        if sents:
+            sents.pop()
+        else:
+            extra_sents.pop()
+        trimmed = True
+    joined = ' '.join(sents + extra_sents).strip()
+    if joined and n_tokens(joined) > MAX_TOKENS:
+        words = joined.split()
+        while len(words) > 1 and n_tokens(' '.join(words)) > MAX_TOKENS:
+            words.pop()
+        joined = ' '.join(words).rstrip(',;:') + '.'
+        trimmed = True
+    return joined, trimmed
+
+
+def _catch_all(name):
+    """Lớp gom chung (món ăn khác, món tráng miệng): không tự thêm câu khi caption không nhắc, vì câu kiểu
+    'five servings of other dish' làm detector khoanh cả mâm và cộng trùng dinh dưỡng."""
+    return core.BY_NAME.get(name, {}).get('group') == 'catch_all'
+
+
 def prepare_caption(caption, dishes=()):
     """Caption Gemini -> caption đưa vào detector: thêm câu cho món Gemini liệt kê mà caption không nhắc,
     bỏ bớt câu cuối nếu quá MAX_TOKENS. -> (caption, cảnh báo lint)."""
     lint = _linter()
-    sents = [x.strip() for x in re.split(r'(?<=[.!?])\s+', ' '.join((caption or '').split())) if x.strip()]
-    # câu không nhắc món nào mà có từ hương vị -> bỏ (không giúp khoanh box)
-    sents = [x for x in sents if core.parse_sentence(x) or not lint.check(x, [])]
-    text = ' '.join(x if x[-1] in '.!?' else x + '.' for x in sents)
-    named = {e['name'] for e in core.parse_sentence(text)}
+    sents = [x for x in _split_sents(caption) if core.parse_sentence(x) or not lint.check(x, [])]
+    named = {e['name'] for e in core.parse_sentence(' '.join(sents))}
+    extra_sents, warnings = [], []
     for d in dishes:
-        if d['name'] not in named:
+        if d['name'] not in named and not _catch_all(d['name']):
             where = f" ở {d['position']}" if d.get('position') and d['position'] in REGIONS else ''
-            text += f" Có {d['count']} phần {d['name']}{where}."
-    while lint.n_tokens(text) > MAX_TOKENS and text.count('.') > 1:
-        text = text[:text.rstrip('.').rfind('.') + 1]
-    warnings = [w for w in lint.check(text, _spans(text)) if not w.startswith('span lệch')]
-    return text.strip(), warnings
+            extra_sents.append(f"Có {d['count']} phần {d['name']}{where}.")
+            warnings.append(f'caption thiếu {d["name"]}: đã thêm câu')
+    text, trimmed = _truncate_sentences(sents, extra_sents, lint.n_tokens)
+    if trimmed:
+        warnings.append('caption quá dài: đã bỏ bớt câu cuối')
+    warnings.extend(w for w in lint.check(text, _spans(text)) if not w.startswith('span lệch'))
+    return text, list(dict.fromkeys(warnings))
 
 
 _COUNT_EN = {2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten'}
@@ -229,24 +404,28 @@ _COUNT_EN = {2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8
 def prepare_caption_en(caption, dishes=()):
     """caption_en của Gemini -> caption đưa nguyên vào mô hình *-EN: thêm câu cho món Gemini liệt kê mà caption không
     nhắc (theo văn phong caption tiếng Anh lúc train), bỏ bớt câu cuối nếu quá MAX_TOKENS. -> (caption, cảnh báo)."""
-    sents = [x.strip() for x in re.split(r'(?<=[.!?])\s+', ' '.join((caption or '').split())) if x.strip()]
-    text = ' '.join(x if x[-1] in '.!?' else x + '.' for x in sents)
-    named = {e['name'] for e in core.parse_sentence_en(text)}
-    warnings = []
+    lint = _linter_en()
+    sents = [
+        x for x in _split_sents(caption)
+        if core.parse_sentence_en(x) or not any(w.startswith('từ không nhìn thấy được') for w in lint.check(x, []))
+    ]
+    named = {e['name'] for e in core.parse_sentence_en(' '.join(sents))}
+    warnings, extra_sents = [], []
     for d in dishes:
-        if d['name'] in named:
+        if d['name'] in named or _catch_all(d['name']):
             continue
         n, en = int(d.get('count') or 1), core.PROMPT_EN[d['name']]
         pos = d.get('position') or ''
         where = REGIONS_EN[REGIONS.index(pos)] if pos in REGIONS else (SCATTERED_EN if pos == SCATTERED else '')
         qty = 'A serving of' if n == 1 else f"{_COUNT_EN.get(n, str(n)).capitalize()} servings of"
         verb = 'is' if n == 1 else 'are'
-        text += f" {qty} {en} {verb} {where}." if where else f" There {verb} {qty.lower()} {en}."
+        extra_sents.append(f"{qty} {en} {verb} {where}." if where else f"There {verb} {qty.lower()} {en}.")
         warnings.append(f'caption tiếng Anh thiếu {d["name"]}: đã thêm câu')
-    lint = _linter()
-    while lint.n_tokens(text) > MAX_TOKENS and text.count('.') > 1:
-        text = text[:text.rstrip('.').rfind('.') + 1]
-    return text.strip(), warnings
+    text, trimmed = _truncate_sentences(sents, extra_sents, lint.n_tokens)
+    if trimmed:
+        warnings.append('caption quá dài: đã bỏ bớt câu cuối')
+    warnings.extend(w for w in lint.check(text, _spans_en(text)) if not w.startswith('span lệch'))
+    return text, list(dict.fromkeys(warnings))
 
 
 def keep_counts(items, dishes):

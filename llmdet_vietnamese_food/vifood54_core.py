@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import threading
 
 import numpy as np
 import torch
@@ -28,14 +29,53 @@ TAXONOMY_PATH = os.path.join(ROOT, 'scripts/vifood54/taxonomy.json')
 NUTRITION_PATH = os.path.join(HERE, 'nutrition_vifood54.json')
 CONFIG = os.path.join(HERE, 'configs/grounding_dino_swin_t_vifood54_b1_od.py')        # prompt tên Việt
 CONFIG_EN = os.path.join(HERE, 'configs/grounding_dino_swin_t_vifood54_b1_od_en.py')  # prompt tên Anh
+FONT_BOLD_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 FONT_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 
 sys.path.insert(0, os.path.join(ROOT, 'scripts/vifood54/captions'))
-from en_names import PROMPT_EN  # noqa: E402  tên lớp Việt -> tên Anh đưa vào BERT (mô hình *-EN)
+from en_names import PROMPT_EN, VISUAL_EN  # noqa: E402  tên lớp Việt -> tên Anh đưa vào BERT (mô hình *-EN)
 
 # Giao diện, taxonomy và dinh dưỡng luôn dùng tên Việt. Mô hình `lang='en'` chỉ khác ở chuỗi đưa vào BERT:
 # detect() / ground() tự đổi tên Việt -> tên Anh (PROMPT_EN) rồi trả kết quả theo tên Việt.
 _W = os.path.join(HERE, 'work_dirs')
+
+# Bản sao checkpoint / trọng số trên ổ local (ổ mạng SMB hay treo): cùng đường dẫn tương đối theo ROOT.
+# Đặt VIFOOD_LOCAL='' để tắt. Chép bằng /home/atin/sopsop_local/sync.sh.
+LOCAL_ROOT = os.environ.get('VIFOOD_LOCAL', '/home/atin/sopsop_local')
+
+
+def _local_ready():
+    if not LOCAL_ROOT:
+        return False
+    if os.path.isfile(os.path.join(LOCAL_ROOT, '.sync_done')):
+        return True
+    log = os.path.join(LOCAL_ROOT, 'sync.log')
+    if os.path.isfile(log):
+        try:
+            with open(log, 'rb') as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 512))
+                return b'SYNC_DONE' in f.read()
+        except OSError:
+            return False
+    return False
+
+
+def local_path(p):
+    """Đường dẫn trong ROOT -> bản sao local nếu đã chép xong (sync.sh ghi .sync_done hoặc SYNC_DONE trong sync.log),
+    không thì giữ nguyên đường dẫn ổ mạng."""
+    if not _local_ready() or not isinstance(p, str):
+        return p
+    ap = os.path.normpath(os.path.join(HERE, p))
+    rel = os.path.relpath(ap, ROOT)
+    if rel.startswith('..'):
+        return p
+    lp = os.path.join(LOCAL_ROOT, rel)
+    if os.path.splitext(lp)[1]:
+        ok = os.path.isfile(lp) and (not os.path.isfile(ap) or os.path.getsize(lp) == os.path.getsize(ap))
+    else:
+        ok = os.path.isfile(os.path.join(lp, 'config.json'))
+    return lp + ('/' if ok and p.endswith('/') else '') if ok else p
 
 
 def _best(run: str, default: str) -> str:
@@ -49,24 +89,25 @@ def _best(run: str, default: str) -> str:
 _ALL_MODELS = {
     # learning rate đúng (tắt auto_scale_lr): bản dùng trong luận văn, xem sessions/2026-11-30_bao_cao_train_moi.md
     'B3b-EN-lr: OD + caption, tìm món theo câu tốt nhất (mặc định)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b3b_ft_en_lrfix/best_coco_bbox_mAP_iter_8000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=os.path.join(_W, 'vifood54_b3b_ft_en_lrfix/best_coco_bbox_mAP_iter_8000.pth'), config=CONFIG_EN, lang='en', cap=True),
+    'B3b2-EN-lr: OD + caption từ B1-EN-lr (mAP 0,518 · câu L2 R@1 0,899)': dict(
+        ckpt=_best('vifood54_b3b_ft_en_fromb1lr', 'best_coco_bbox_mAP_iter_5000.pth'), config=CONFIG_EN, lang='en', cap=True),
     'B1-EN-lr: chỉ OD, mAP cao nhất khi prompt là tên món': dict(
-        ckpt=_best('vifood54_b1_od_en_lr', 'best_coco_bbox_mAP_iter_10000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=_best('vifood54_b1_od_en_lr', 'best_coco_bbox_mAP_iter_10000.pth'), config=CONFIG_EN, lang='en', cap=False),
+    'B1ft-EN-lr: chỉ OD từ B1-EN-lr@10k (mAP 0,539, đối chứng cùng ngân sách)': dict(
+        ckpt=_best('vifood54_b1ft_od_en_fromb1lr', 'best_coco_bbox_mAP_iter_7000.pth'), config=CONFIG_EN, lang='en', cap=False),
     'B5b-EN-lr: OD + caption + giám sát LLM (LLMDet)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b_frozenlora_lrfix/best_det.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=os.path.join(_W, 'vifood54_b5_lmm_en_v2b_frozenlora_lrfix/best_det.pth'), config=CONFIG_EN, lang='en', cap=True),
     # learning rate cũ (×0,125), giữ để so sánh
     'B3b-EN (learning rate cũ)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b3b_ft_en/best_coco_bbox_mAP_iter_7000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=os.path.join(_W, 'vifood54_b3b_ft_en/best_coco_bbox_mAP_iter_7000.pth'), config=CONFIG_EN, lang='en', cap=True),
     'B1-EN (learning rate cũ)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b1_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
-    'B3b: OD + caption hình thái (tiếng Việt)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b3b_ft/best_coco_bbox_mAP_iter_6000.pth'), config=CONFIG, lang='vi'),
-    'B1-v2: OD + negative (tiếng Việt)': dict(
-        ckpt=os.path.join(_W, 'vifood54_b1_od_v2/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG, lang='vi'),
-    'B0: zero-shot (chưa fine-tune)': dict(
+        ckpt=os.path.join(_W, 'vifood54_b1_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en', cap=False),
+    # Các mô hình tiếng Việt (B1-v2, B3b) chỉ là thí nghiệm ban đầu, không đưa vào demo: pipeline dùng toàn tiếng Anh.
+    'B0: zero-shot (chưa fine-tune, prompt tên tiếng Anh)': dict(
         ckpt=os.path.join(ROOT, 'huggingface/mm_grounding_dino/'
                                 'grounding_dino_swin-t_pretrain_obj365_goldg_grit9m_v3det_20231204_095047-b448804b.pth'),
-        config=CONFIG, lang='vi'),
+        config=CONFIG_EN, lang='en', cap=False),
 }
 # chỉ hiện mô hình có checkpoint trên máy này (thứ tự trên = thứ tự ưu tiên làm mặc định)
 MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or _ALL_MODELS
@@ -76,11 +117,15 @@ MODELS = {k: v for k, v in _ALL_MODELS.items() if os.path.exists(v['ckpt'])} or 
 # Không đưa vào MODELS vì chúng không học box của 8 món novel.
 _ALL_OV_MODELS = {
     'OV-S1P-EN-lr: giám sát yếu (biết ảnh có món mới, pseudo-box tự sinh, không có box người vẽ)': dict(
-        ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en_lr/best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=_best('vifood54_ov_s1p_od_en_lr', 'best_coco_bbox_mAP_iter_14000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1P-EN-lr (seed 2): giám sát yếu, pseudo-box lọc SigLIP': dict(
+        ckpt=_best('vifood54_ov_s1p_od_en_lr_s2', 'best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1P-gốc-EN-lr: giám sát yếu, pseudo-box bản gốc (không lọc SigLIP)': dict(
         ckpt=_best('vifood54_ov_goc_od_en_lr', 'best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
+    'OV-S1P-gốc-EN-lr (seed 2): giám sát yếu, pseudo-box bản gốc (không lọc SigLIP)': dict(
+        ckpt=_best('vifood54_ov_s1p_goc_od_en_lr_s2', 'best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1-EN-lr: từ vựng mở chuẩn (chỉ học box 46 món cũ)': dict(
-        ckpt=os.path.join(_W, 'vifood54_ov_s1_od_en_lr/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
+        ckpt=_best('vifood54_ov_s1_od_en_lr', 'best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1P-EN (learning rate cũ)': dict(
         ckpt=os.path.join(_W, 'vifood54_ov_s1p_od_en/best_coco_bbox_mAP_iter_16000.pth'), config=CONFIG_EN, lang='en'),
     'OV-S1-EN (learning rate cũ)': dict(
@@ -98,8 +143,15 @@ def is_en(model_name):
     return _spec(model_name)['lang'] == 'en'
 
 
+def supports_caption(model_name):
+    """True với mô hình đã học grounding caption (B3b*, B5b*); False với mô hình chỉ học OD (B1*, B0)."""
+    return bool(_spec(model_name).get('cap', False))
+
+
 with open(TAXONOMY_PATH, encoding='utf-8') as f:
-    TAXONOMY = json.load(f)['classes']
+    _TAX_DATA = json.load(f)
+TAXONOMY = _TAX_DATA['classes']
+SUPERCATEGORIES = _TAX_DATA.get('supercategories', {})
 CLASS_NAMES = [c['name'] for c in TAXONOMY]
 BY_NAME = {c['name']: c for c in TAXONOMY}
 
@@ -114,27 +166,74 @@ _SURFACE_RE = re.compile(
 
 # tên Anh (PROMPT_EN, 54 tên khác nhau, không tên nào nằm trong tên khác) -> tên lớp: dùng khi câu viết bằng tiếng Anh
 _EN2CLS = {v.lower(): k for k, v in PROMPT_EN.items()}
+
+
+def _en_forms(name):
+    """Dạng số ít / số nhiều Gemini hay viết: crepe(s), sandwich(es), pastry/pastries, sea snail(s), clam and scallop."""
+    def _single(w):
+        res = {w, w + 's', w + 'es'}
+        if w.endswith('y'):
+            res.add(w[:-1] + 'ies')
+        if w.endswith('s') and not w.endswith('ss'):
+            res.add(w[:-1])
+        return res
+
+    out = _single(name)
+    if ' and ' in name:
+        a, b = name.split(' and ', 1)
+        for fa in _single(a):
+            for fb in _single(b):
+                out.add(f'{fa} and {fb}')
+    return out
+
+
+_EN_FORM2CLS = {}
+for _n, _c in _EN2CLS.items():
+    for _f in _en_forms(_n):
+        _EN_FORM2CLS.setdefault(_f, _c)
 _EN_RE = re.compile(
-    r'(?<!\w)(' + '|'.join(re.escape(s) for s in sorted(_EN2CLS, key=len, reverse=True)) + r')(?!\w)', re.IGNORECASE)
+    r'(?<!\w)(' + '|'.join(re.escape(s) for s in sorted(_EN_FORM2CLS, key=len, reverse=True)) + r')(?!\w)', re.IGNORECASE)
 _VI_CHARS = re.compile('[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]', re.IGNORECASE)
 
 
 # ───────────────────────────── model ─────────────────────────────
 
 _LOADED = {}
+_LOAD_LOCK = threading.Lock()
+_INFER_LOCK = threading.Lock()
+
+
+def is_loaded(name):
+    return name in _LOADED
+
+
+def _localize_cfg(node):
+    """Đổi tại chỗ mọi chuỗi '.../huggingface/...' trong config sang bản local (nếu có)."""
+    items = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()
+    for k, v in list(items):
+        if isinstance(v, str) and 'huggingface/' in v:
+            node[k] = local_path(v)
+        elif isinstance(v, (dict, list)):
+            _localize_cfg(v)
 
 
 def load_model(name):
-    if name not in _LOADED:
-        from mmdet.apis import init_detector
-        from mmengine.dataset import Compose
-        device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
-        model = init_detector(_spec(name)['config'], _spec(name)['ckpt'], device=device)
-        steps = [dict(t) for t in model.cfg.test_dataloader.dataset.pipeline if t['type'] != 'LoadAnnotations']
-        steps[0] = dict(type='LoadImageFromNDArray')
-        steps[-1]['meta_keys'] = ('img_id', 'img_path', 'ori_shape', 'img_shape', 'scale_factor',
-                                  'text', 'custom_entities', 'tokens_positive')
-        _LOADED[name] = (model, Compose(steps))
+    if name in _LOADED:
+        return _LOADED[name]
+    with _LOAD_LOCK:
+        if name not in _LOADED:
+            from mmdet.apis import init_detector
+            from mmengine.dataset import Compose
+            device = 'cuda:0' if torch.cuda.is_available() else 'cpu'
+            from mmengine.config import Config
+            cfg = Config.fromfile(_spec(name)['config'])
+            _localize_cfg(cfg._cfg_dict)  # BERT '../huggingface/...' -> bản local nếu có
+            model = init_detector(cfg, local_path(_spec(name)['ckpt']), device=device)
+            steps = [dict(t) for t in model.cfg.test_dataloader.dataset.pipeline if t['type'] != 'LoadAnnotations']
+            steps[0] = dict(type='LoadImageFromNDArray')
+            steps[-1]['meta_keys'] = ('img_id', 'img_path', 'ori_shape', 'img_shape', 'scale_factor',
+                                      'text', 'custom_entities', 'tokens_positive')
+            _LOADED[name] = (model, Compose(steps))
     return _LOADED[name]
 
 
@@ -145,7 +244,7 @@ def _run(model_name, img_rgb, text, tokens_positive=None):
                 custom_entities=tokens_positive is None)
     if tokens_positive is not None:
         data['tokens_positive'] = tokens_positive
-    with torch.no_grad():
+    with _INFER_LOCK, torch.no_grad():
         pred = model.test_step(pseudo_collate([pipeline(data)]))[0].pred_instances
     return pred.bboxes.cpu().numpy(), pred.scores.cpu().numpy(), pred.labels.cpu().numpy()
 
@@ -191,7 +290,32 @@ def detect_open(img_rgb, model_name, extra, known_items, thr=0.3, max_names=5):
     boxes, scores, labels = _run(model_name, img_rgb, tuple(prompt))
     items = _nms([{'name': extra[int(l)]['name_vi'], 'box': [float(v) for v in b], 'score': float(s), 'open': True}
                   for b, s, l in zip(boxes, scores, labels) if s >= thr])
+    items = _drop_enclosing(items)
     return [it for it in items if all(_iou(it['box'], k['box']) <= 0.5 for k in known_items)]
+
+
+def _area(b):
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+
+def _drop_enclosing(items, cover=0.8):
+    """Box cùng tên lồng nhau (nhánh món ngoài 54 lớp, không có số lượng từ VLM để giới hạn): box A chứa gần trọn
+    (>= cover diện tích) >= 2 box cùng tên -> A là box gom cả nhóm (vd. 2 quả trứng), bỏ A; A chứa đúng 1 box -> box nhỏ
+    chỉ là một phần của A, bỏ box nhỏ. _nms (IoU) không bắt được vì IoU giữa box lớn và box con thấp."""
+    def inside(small, big):
+        if small is big or small['name'] != big['name'] or _area(small['box']) >= _area(big['box']):
+            return False
+        a, c = small['box'], big['box']
+        inter = max(0.0, min(a[2], c[2]) - max(a[0], c[0])) * max(0.0, min(a[3], c[3]) - max(a[1], c[1]))
+        return inter >= cover * max(_area(a), 1e-6)
+    drop = set()
+    for i, big in enumerate(items):
+        kids = [j for j, sm in enumerate(items) if inside(sm, big)]
+        if len(kids) >= 2:
+            drop.add(i)
+        elif len(kids) == 1:
+            drop.add(kids[0])
+    return [it for k, it in enumerate(items) if k not in drop]
 
 
 # ───────────────────────────── open-vocabulary + SigLIP ─────────────────────────────
@@ -205,12 +329,21 @@ def novel_names():
 _SIGLIP = []
 
 
+def is_siglip_loaded():
+    return bool(_SIGLIP)
+
+
 def load_siglip():
     """SigLIP so400m fp16 (trọng số ~1,7 GB VRAM; +1,1 s/ảnh trên L4, bench_demo 12/12), văn bản 54 lớp = tên EN + visual.definition (như lúc đo, name_def)."""
-    if not _SIGLIP:
-        sys.path.insert(0, os.path.join(ROOT, 'scripts/vifood54'))
-        from siglip_util import Siglip
-        _SIGLIP.append(Siglip('name_def', 'cuda' if torch.cuda.is_available() else 'cpu'))
+    if _SIGLIP:
+        return _SIGLIP[0]
+    with _LOAD_LOCK:
+        if not _SIGLIP:
+            sys.path.insert(0, os.path.join(ROOT, 'scripts/vifood54'))
+            import siglip_util
+            from siglip_util import Siglip
+            siglip_util.MODEL = local_path(siglip_util.MODEL)
+            _SIGLIP.append(Siglip('name_def', 'cuda' if torch.cuda.is_available() else 'cpu'))
     return _SIGLIP[0]
 
 
@@ -230,7 +363,10 @@ def detect_ov(img_rgb, model_name, thr=0.3, topb=40):
     ub = sorted(d.items(), key=lambda kv: -max(kv[1].values()))[:topb]
     if not ub:
         return [], []
-    P = load_siglip().probs_image(Image.fromarray(img_rgb).convert('RGB'), [k for k, _ in ub])
+    siglip = load_siglip()
+    pil_im = Image.fromarray(img_rgb).convert('RGB')
+    with _INFER_LOCK:
+        P = siglip.probs_image(pil_im, [k for k, _ in ub])
     nov = novel_names()
     det_items, sig_items = [], []
     for (k, sc), p in zip(ub, P):
@@ -242,7 +378,9 @@ def detect_ov(img_rgb, model_name, thr=0.3, topb=40):
                       sig_name=CLASS_NAMES[int(np.argmax(p))], sig_p=float(p.max()))
         if obj >= thr:
             det_items.append(dict(common, name=CLASS_NAMES[dc], score=obj, novel=CLASS_NAMES[dc] in nov))
-        if comb[c] >= thr:
+        # Ngưỡng hiển thị xét trên điểm box của detector (obj) như ảnh trái: điểm trộn luôn <= obj nên so điểm trộn với
+        # cùng ngưỡng làm ảnh phải thường trống. SigLIP chỉ gọi lại tên cho đúng các box đó; score vẫn là điểm trộn.
+        if obj >= thr:
             sig_items.append(dict(common, name=CLASS_NAMES[c], score=float(comb[c]), novel=CLASS_NAMES[c] in nov))
     return _nms_any(_nms(det_items)), _nms_any(_nms(sig_items))
 
@@ -266,38 +404,49 @@ def parse_sentence(sentence):
 
 def parse_sentence_en(sentence):
     """Câu tiếng Anh -> các cụm tên Anh của 54 lớp (PROMPT_EN), không phân biệt hoa thường."""
-    return [{'surface': m.group(0), 'name': _EN2CLS[m.group(0).lower()], 'span': [m.start(), m.end()]}
+    return [{'surface': m.group(0), 'name': _EN_FORM2CLS[m.group(1).lower()], 'span': [m.start(), m.end()]}
             for m in _EN_RE.finditer(sentence)]
+
+
+def is_english_text(sentence):
+    """Câu không chứa chữ có dấu tiếng Việt (kể cả khi chưa khớp tên lớp EN)."""
+    return bool(sentence and sentence.strip()) and not _VI_CHARS.search(sentence)
 
 
 def is_english(sentence):
     """Câu tiếng Anh dùng được cho mô hình *-EN: không có chữ tiếng Việt và có ít nhất một tên Anh của lớp."""
-    return bool(sentence) and not _VI_CHARS.search(sentence) and bool(parse_sentence_en(sentence))
+    return is_english_text(sentence) and bool(parse_sentence_en(sentence))
 
 
-def ground(img_rgb, model_name, sentence, thr=0.3):
-    """Tìm món theo câu. Mỗi cụm tên món là một entity; luôn trả box điểm cao nhất của entity
-    (nếu ≥ 0.1) và thêm các box khác ≥ thr. -> (entities, items)."""
+def _dedup_entities(hits):
+    """Gộp nhiều lần nhắc cùng một lớp thành một entity với danh sách span."""
+    ents, spans = [], []
+    for h in hits:
+        k = next((j for j, e in enumerate(ents) if e['name'] == h['name']), None)
+        if k is None:
+            ents.append(h)
+            spans.append([h['span']])
+        else:
+            spans[k].append(h['span'])
+    return ents, spans
+
+
+def ground(img_rgb, model_name, sentence, thr=0.3, top1_thr=0.1):
+    """Tìm món theo câu. Mỗi lớp trong câu là một entity; luôn trả box điểm cao nhất của entity
+    (nếu ≥ top1_thr) và thêm các box khác ≥ thr. -> (entities, items)."""
     if is_en(model_name) and is_english(sentence):
         # Câu tiếng Anh (caption_en của Gemini hoặc câu người dùng gõ): đưa nguyên câu vào BERT như lúc đánh giá
         # grounding (eval_grounding.py, R@1 L2 0,896 của B3b-EN-lr); mỗi lớp một entity, span = mọi lần tên Anh xuất hiện.
-        hits = parse_sentence_en(sentence)
-        ents, spans = [], []
-        for h in hits:
-            k = next((j for j, e in enumerate(ents) if e['name'] == h['name']), None)
-            if k is None:
-                ents.append(h)
-                spans.append([h['span']])
-            else:
-                spans[k].append(h['span'])
+        ents, spans = _dedup_entities(parse_sentence_en(sentence))
         text = sentence
-        return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr)
-    ents = parse_sentence(sentence)
-    if not ents:
+        return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr, top1_thr=top1_thr)
+    hits = parse_sentence(sentence)
+    if not hits:
         return [], []
+    ents, spans = _dedup_entities(hits)
     if is_en(model_name):
-        # Mô hình EN không đọc được câu tiếng Việt: prompt = tên Anh của từng cụm tên món trong câu
-        # ("pho noodle soup. dipping sauce."), mỗi cụm một entity. (R@1 chỉ-tên của B3b-EN: 0.859.)
+        # Mô hình EN không đọc được câu tiếng Việt: prompt = tên Anh của từng lớp trong câu
+        # ("pho noodle soup. dipping sauce."), mỗi lớp một entity. (R@1 chỉ-tên của B3b-EN: 0.859.)
         text, spans = '', []
         for e in ents:
             name = PROMPT_EN[e['name']]
@@ -306,18 +455,17 @@ def ground(img_rgb, model_name, sentence, thr=0.3):
         text = text.strip()
     else:
         text = sentence if sentence.rstrip().endswith('.') else sentence.rstrip() + '.'
-        spans = [[e['span']] for e in ents]
-    return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr)
+    return ents, _ground_run(img_rgb, model_name, text, spans, ents, thr, top1_thr=top1_thr)
 
 
-def _ground_run(img_rgb, model_name, text, spans, ents, thr):
+def _ground_run(img_rgb, model_name, text, spans, ents, thr, top1_thr=0.1):
     boxes, scores, labels = _run(model_name, img_rgb, text, spans)
     items = []
     for j, e in enumerate(ents):
         idx = np.where(labels == j)[0]
         idx = idx[np.argsort(-scores[idx])]
         for rank, k in enumerate(idx):
-            if (rank == 0 and scores[k] >= 0.1) or scores[k] >= thr:
+            if (rank == 0 and scores[k] >= top1_thr) or scores[k] >= thr:
                 items.append({'name': e['name'], 'surface': e['surface'], 'entity': j,
                               'box': [float(v) for v in boxes[k]], 'score': float(scores[k]), 'top1': rank == 0})
     return _nms(items)
@@ -382,22 +530,120 @@ class Nutrition:
 
 # ───────────────────────────── vẽ ─────────────────────────────
 
-COLORS = [(46, 204, 113), (52, 152, 219), (231, 76, 60), (241, 196, 15), (155, 89, 182),
-          (230, 126, 34), (26, 188, 156), (236, 72, 153)]
+# Bảng 12 màu giàu tương phản (đủ tối để chữ trắng luôn rõ nét, hài hòa với tông bếp Việt)
+PALETTE = [
+    (27, 138, 90),    # Emerald herb
+    (200, 62, 43),    # Chili terracotta
+    (30, 107, 168),   # Indigo blue
+    (184, 107, 14),   # Turmeric amber
+    (125, 60, 152),   # Taro plum
+    (15, 118, 110),   # Jade teal
+    (180, 42, 92),    # Dragonfruit berry
+    (85, 107, 47),    # Pandan olive
+    (194, 89, 27),    # Roasted coral
+    (52, 73, 94),     # Charcoal slate
+    (142, 36, 170),   # Purple yam
+    (0, 131, 143),    # Sea cyan
+]
+COLORS = PALETTE
 
 
-def draw(img_rgb, items, labels):
-    """items: list có 'box'; labels: chuỗi nhãn cùng thứ tự. Màu theo tên lớp."""
-    im = Image.fromarray(img_rgb).convert('RGB')
-    d = ImageDraw.Draw(im)
-    size = max(14, im.width // 45)
-    font = ImageFont.truetype(FONT_PATH, size) if os.path.exists(FONT_PATH) else ImageFont.load_default()
+def color_for(name):
+    """Màu RGB cố định theo tên món để khớp đồng nhất giữa khung ảnh, bảng và thẻ mô tả."""
+    idx = CLASS_NAMES.index(name) if name in BY_NAME else sum(ord(ch) for ch in name)
+    return PALETTE[idx % len(PALETTE)]
+
+
+def hex_color_for(name):
+    r, g, b = color_for(name)
+    return f'#{r:02x}{g:02x}{b:02x}'
+
+
+def _rect_inter_area(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy
+
+
+def _pick_badge_rect(x1, y1, x2, y2, bw, bh, W, H, placed):
+    """Chọn vị trí nhãn không chồng lấn nhãn đã vẽ và luôn nằm gọn trong khung ảnh."""
+    def clamp(x, y):
+        cx = max(2, min(int(round(x)), max(2, W - bw - 2)))
+        cy = max(2, min(int(round(y)), max(2, H - bh - 2)))
+        return (cx, cy, cx + bw, cy + bh)
+
+    candidates = [
+        clamp(x1, y1 - bh - 4),
+        clamp(x1 + 3, y1 + 3),
+        clamp(x1 + 3, y2 - bh - 3),
+        clamp(x1, y2 + 4),
+        clamp(x2 - bw, y1 - bh - 4),
+        clamp(x2 - bw - 3, y1 + 3),
+    ]
+    for step in range(1, 5):
+        dy = step * (bh + 4)
+        candidates.append(clamp(x1 + 3, y1 + 3 + dy))
+        candidates.append(clamp(x1, y1 - bh - 4 - dy))
+
+    for rect in candidates:
+        if all(_rect_inter_area(rect, p) == 0 for p in placed):
+            return rect
+    return min(candidates, key=lambda r: sum(_rect_inter_area(r, p) for p in placed))
+
+
+def draw(img_rgb, items, labels, *, show_corners=True, fill_alpha=14):
+    """Vẽ bounding box sắc nét (viền kép + góc nhấn + nhãn bo tròn tránh chồng lấn)."""
+    base = Image.fromarray(img_rgb).convert('RGBA')
+    if not items:
+        return np.array(base.convert('RGB'))
+    overlay = Image.new('RGBA', base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(overlay)
+    W, H = base.size
+    short = min(W, H)
+    size = max(13, min(26, round(short / 34)))
+    lw = max(2, min(4, round(short / 240)))
+    corner_len = max(8, min(22, round(short / 34)))
+    radius = max(4, min(8, size // 3))
+
+    font_path = FONT_BOLD_PATH if os.path.exists(FONT_BOLD_PATH) else FONT_PATH
+    font = ImageFont.truetype(font_path, size) if os.path.exists(font_path) else ImageFont.load_default()
+
+    # Vẽ toàn bộ khung trước để nhãn không bị đường viền hộp khác đè lên
+    boxes_meta = []
     for it, text in zip(items, labels):
-        color = COLORS[(CLASS_NAMES.index(it['name']) if it['name'] in BY_NAME else len(it['name'])) % len(COLORS)]
-        x1, y1, x2, y2 = it['box']
-        d.rectangle([x1, y1, x2, y2], outline=color, width=max(2, im.width // 300))
-        tb = d.textbbox((x1, y1), text, font=font)
-        ty = y1 - (tb[3] - tb[1]) - 6 if y1 - (tb[3] - tb[1]) - 6 > 0 else y1
-        d.rectangle([x1, ty, x1 + tb[2] - tb[0] + 8, ty + tb[3] - tb[1] + 6], fill=color)
-        d.text((x1 + 4, ty + 2), text, fill=(255, 255, 255), font=font)
-    return np.array(im)
+        color = color_for(it['name'])
+        x1 = max(1, min(max(1, W - 3), int(round(it['box'][0]))))
+        y1 = max(1, min(max(1, H - 3), int(round(it['box'][1]))))
+        x2 = max(x1 + 2, min(max(3, W - 1), int(round(it['box'][2]))))
+        y2 = max(y1 + 2, min(max(3, H - 1), int(round(it['box'][3]))))
+        if fill_alpha > 0:
+            d.rectangle([x1, y1, x2, y2], fill=(*color, fill_alpha))
+        d.rectangle([x1, y1, x2, y2], outline=(18, 14, 12, 120), width=lw + 2)
+        d.rectangle([x1, y1, x2, y2], outline=(*color, 240), width=lw)
+        if show_corners:
+            cl = min(corner_len, max(4, (x2 - x1) // 4), max(4, (y2 - y1) // 4))
+            cw = lw + 2
+            cc = (*color, 255)
+            d.line([(x1, y1 + cl), (x1, y1), (x1 + cl, y1)], fill=cc, width=cw)
+            d.line([(x2 - cl, y1), (x2, y1), (x2, y1 + cl)], fill=cc, width=cw)
+            d.line([(x1, y2 - cl), (x1, y2), (x1 + cl, y2)], fill=cc, width=cw)
+            d.line([(x2 - cl, y2), (x2, y2), (x2 - cl, y2)], fill=cc, width=cw)
+        boxes_meta.append((x1, y1, x2, y2, color, text))
+
+    placed = []
+    pad_x = max(7, size // 2)
+    pad_y = max(4, size // 4)
+    for x1, y1, x2, y2, color, text in boxes_meta:
+        tb = d.textbbox((0, 0), text, font=font)
+        tw, th = tb[2] - tb[0], tb[3] - tb[1]
+        bw, bh = tw + pad_x * 2, th + pad_y * 2
+        bx1, by1, bx2, by2 = _pick_badge_rect(x1, y1, x2, y2, bw, bh, W, H, placed)
+        placed.append((bx1, by1, bx2, by2))
+        d.rounded_rectangle([bx1 + 1, by1 + 1, bx2 + 1, by2 + 1], radius=radius, fill=(18, 14, 12, 115))
+        d.rounded_rectangle([bx1, by1, bx2, by2], radius=radius, fill=(*color, 238),
+                            outline=(255, 255, 255, 110), width=1)
+        lum = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
+        fg = (24, 20, 18, 255) if lum > 175 else (255, 255, 255, 255)
+        d.text((bx1 + pad_x - tb[0], by1 + pad_y - tb[1]), text, fill=fg, font=font)
+
+    return np.array(Image.alpha_composite(base, overlay).convert('RGB'))
