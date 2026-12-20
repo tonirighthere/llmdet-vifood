@@ -1423,6 +1423,49 @@ FOOTER = ("<div class='vf-foot'><div><b>Đồ án tốt nghiệp</b> · Nghiên 
           "nhận diện và định vị món ăn Việt Nam trong ngữ cảnh từ vựng mở</div>"
           "<div><span>Trịnh Đắc Trường – Trần Văn Tuân</span><span>GVHD: TS. Đào Thị Thúy Quỳnh</span></div></div>")
 
+# Nút "Paste from clipboard" của gr.Image cần navigator.clipboard, chỉ có trên HTTPS / localhost; demo chạy http qua
+# LAN nên nút không chạy. Sự kiện paste (Ctrl+V) vẫn có ảnh trên http -> đưa ảnh vào ô ảnh của tab đang mở.
+PASTE_HEAD = """<script>
+(() => {
+  const panel = () => [...document.querySelectorAll('[role=tabpanel]')].find(p => p.offsetParent);
+  const imgBlock = () => { const p = panel(); if (!p) return null;
+    const inp = p.querySelector('input[type=file][accept*="image"]');
+    if (inp) return inp.closest('.block') || inp.parentElement;
+    return [...p.querySelectorAll('.block')].find(b => b.querySelector('button[aria-label*="Remove"], button[aria-label*="Clear"]')
+      && b.querySelector('input[type=file], img')) || null; };
+  const note = (msg) => { let n = document.getElementById('vf-paste-note');
+    if (!n) { n = document.createElement('div'); n.id = 'vf-paste-note';
+      n.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9999;padding:10px 16px;'
+        + 'border-radius:10px;background:#a33e24;color:#fff;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.3)';
+      document.body.appendChild(n); }
+    n.textContent = msg; n.style.display = 'block'; clearTimeout(n._t); n._t = setTimeout(() => n.style.display = 'none', 3500); };
+  const put = async (file) => {
+    let p = panel(), inp = p && p.querySelector('input[type=file][accept*="image"]');
+    if (!inp && p) {  /* ô đang có ảnh: xóa ảnh cũ để hiện lại ô tải lên */
+      const rm = p.querySelector('button[aria-label*="Remove"], button[aria-label*="Clear"]');
+      if (rm) { rm.click(); for (let i = 0; i < 20 && !inp; i++) { await new Promise(r => setTimeout(r, 100));
+        inp = p.querySelector('input[type=file][accept*="image"]'); } } }
+    if (!inp) { note('Tab này không có ô ảnh để dán.'); return; }
+    const dt = new DataTransfer();
+    dt.items.add(new File([file], file.name || 'clipboard.png', { type: file.type || 'image/png' }));
+    inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  document.addEventListener('paste', (e) => {
+    const it = [...((e.clipboardData && e.clipboardData.items) || [])].find(i => i.type && i.type.startsWith('image/'));
+    if (!it) return;  /* dán chữ vào ô câu mô tả: để mặc định */
+    const f = it.getAsFile(); if (!f) return;
+    e.preventDefault(); put(f);
+  });
+  /* không có clipboard API: nút dán của Gradio không chạy -> chặn và hướng dẫn Ctrl+V */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button[aria-label*="clipboard" i], button[title*="clipboard" i]');
+    if (!b || (navigator.clipboard && navigator.clipboard.read)) return;
+    e.preventDefault(); e.stopPropagation();
+    note('Trình duyệt chặn đọc clipboard trên trang http: chép ảnh rồi nhấn Ctrl+V để dán.');
+  }, true);
+})();
+</script>"""
+
 SIDE_HEAD = """<style>
 footer { display: none !important; }  /* thay footer mặc định của Gradio bằng FOOTER */
 .vf-foot { margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--border-color-primary);
@@ -1511,7 +1554,7 @@ _GROUND_EXAMPLES = [[p, cap] for p, _, cap in EXAMPLES] + [
 # chú thích ảnh mẫu Tab 2: tên món của ảnh; 2 câu cuối là câu tiếng Anh tả vị trí
 _GROUND_LABELS = _EXAMPLE_LABELS + [f'EN · {_EXAMPLE_LABELS[0]}', f'EN · {_EXAMPLE_LABELS[1]}']
 
-with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD, title='ViFood-54 · Nhận diện món Việt', theme=THEME, css=CSS) as demo:
+with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD + PASTE_HEAD, title='ViFood-54 · Nhận diện món Việt', theme=THEME, css=CSS) as demo:
     with gr.Sidebar(open=True, width=250, elem_classes='vf-side'):
         gr.HTML(SIDE_BRAND)
         nav = [gr.Button(lbl, variant='primary' if k == 0 else 'secondary', elem_classes='vf-nav')
