@@ -499,3 +499,75 @@ Thứ tự chọn mô hình caption (ghi trước, áp cho **cả D1 và D2**):
   - `train_od.jsonl` 6d82f329a61bdfa5078c4f22ffa6c125
   - `train_od_rfs.jsonl` fe76ccc0bf0590b04380c1d39558b4d0
   - `train_vg_d2.jsonl` 478ba90d0cba20063e5d285ece35d5f2
+
+### 9.12. Kết quả E2a / E2b (17/12/2026, `results_e2/EVAL_E2.md`, test 414 ảnh, prompt 54 tên)
+
+| Mô hình | mAP (54) | AP_base | AP_novel | AP50_novel | AR@100_novel |
+|---|---|---|---|---|---|
+| E2a seed 0 | 0,450 | 0,491 | 0,219 | 0,285 | 0,758 |
+| E2a seed 1 | 0,460 | 0,500 | 0,225 | 0,293 | 0,781 |
+| E2b seed 0 | 0,461 | 0,500 | 0,236 | 0,309 | 0,727 |
+
+**So ghép cặp** (mốc E2a seed 0, bootstrap 1.000 mẫu):
+
+| So sánh | Δ AP_novel [CI 95%] | P(Δ > 0) | Δ AP_base [CI 95%] |
+|---|---|---|---|
+| E2b − E2a s0 | **+0,017** [−0,035; +0,060] | 0,76 | +0,010 [−0,008; +0,022] |
+| E2a s1 − E2a s0 (dao động seed) | +0,006 [−0,027; +0,046] | 0,70 | +0,010 [−0,009; +0,025] |
+
+- So với trung bình 2 seed E2a (0,222): E2b cao hơn +0,014.
+- **Quy tắc chấp nhận (mục 5): KHÔNG ĐẠT.**
+  - Δ AP_novel < +0,02 và CI chứa 0.
+  - Vế dự phòng (Δ R@1 L2 ≥ +0,02) chưa đo, cần chạy grounding E2a/E2b.
+- **Đối chiếu dự đoán ghi trước:**
+  - E2a 0,25–0,45: **thấp hơn dự đoán** (0,219–0,225).
+  - E2b − E2a trong khoảng 0 đến +0,04: **nằm trong dự đoán** (+0,017).
+- **Theo món:**
+
+  | Món | E2a s0 / s1 | E2b |
+  |---|---|---|
+  | bánh pía | 0,449 / 0,590 | 0,608 |
+  | cơm tấm | 0,296 / 0,331 | 0,324 |
+  | cao lầu | 0,226 / 0,233 | 0,274 |
+  | súp cua | 0,227 / 0,196 | 0,219 |
+  | ốc | 0,204 / 0,165 | 0,210 |
+  | nem chua | 0,135 / 0,120 | 0,103 |
+  | bánh giò | 0,118 / 0,064 | 0,134 |
+  | quẩy | 0,093 / 0,100 | **0,015** |
+
+  Dao động giữa 2 seed E2a theo từng món (đến ±0,14 ở bánh pía) lớn hơn hiệu E2b − E2a. Vì vậy không đọc kết quả theo từng món.
+- **Bối cảnh, KHÔNG phải so sánh có đối chứng:**
+  - OV-S1-EN-lr (không có thông tin món novel) đạt AP_novel 0,071; OV-S1P-EN-lr (pseudo-box trên 588 ảnh ViFood) đạt 0,556.
+  - Món novel học từ ảnh web (khác miền ảnh, không có ảnh ViFood nào của món novel) đạt khoảng 3 lần mức không có thông tin, nhưng chỉ khoảng 40% mức của pseudo-box trên ảnh cùng miền.
+  - AP_base thấp hơn OV-S1P-EN-lr (0,49–0,50 so với 0,520) vì D1′ bỏ hẳn 588 ảnh, tức mất cả box base của các ảnh đó.
+- **Còn đo (ghi trước, không đổi kết luận theo mục 5):**
+  1. Grounding R@1 L2 cho E2a s0, E2a s1, E2b (vế dự phòng của quy tắc).
+  2. R6: E2a và E2b cộng SigLIP (name_def, v3).
+
+**Grounding câu trên test** (`results_e2/EVAL_GROUNDING_E2.md`; vế dự phòng của quy tắc chấp nhận):
+
+| Mô hình | Tên R@1 | L1 R@1 | L2 R@1 | L2 + hương vị R@1 |
+|---|---|---|---|---|
+| E2a seed 0 | 0,883 | 0,696 | 0,599 | 0,634 |
+| E2a seed 1 | 0,884 | 0,680 | 0,604 | 0,637 |
+| E2b seed 0 | 0,889 | 0,683 | 0,598 | 0,622 |
+
+- Δ L2 R@1 (E2b so với E2a) từ −0,001 đến −0,006 → **vế dự phòng cũng KHÔNG ĐẠT**.
+- **Kết luận G4 theo quy tắc ghi trước: giám sát LLM không có lợi ích đo được**, ở cả AP_novel lẫn grounding câu.
+- Mức L2 (khoảng 0,60) gần B1-EN-lr (0,633), đúng như kỳ vọng vì E2 không train trên caption hình thái theo mẫu. So với B3b-EN-lr (0,896) thì chỉ để tham khảo.
+
+**R6 — cộng SigLIP chấm lại tên** (`results_e2/EVAL_E2_SIGLIP.md`; văn bản name_def; biến thể v3 là biến thể đã chốt từ trước theo D9; chưa có CI):
+
+| Mô hình | AP_novel (detector → + SigLIP v3) | AP_base | mAP (54) |
+|---|---|---|---|
+| E2a seed 0 | 0,220 → **0,454** | 0,490 → 0,545 | 0,450 → 0,531 |
+| E2a seed 1 | 0,225 → **0,477** | 0,500 → 0,551 | 0,460 → 0,540 |
+| E2b seed 0 | 0,237 → **0,452** | 0,500 → 0,550 | 0,461 → 0,536 |
+
+- SigLIP gần như **gấp đôi** AP_novel (+0,23 đến +0,25) và nâng AP_base thêm khoảng +0,05.
+- Ở mức hệ thống, E2b + SigLIP không hơn E2a + SigLIP (−0,002 và −0,025 so với hai seed E2a): **phần nhích nhỏ của LLM bị SigLIP xóa hết**.
+- Bối cảnh, không phải phép so có đối chứng: mốc + SigLIP của các thiết lập khác là OV-S1-EN-lr 0,348; E2 (ảnh web) 0,45–0,48; OV-S1P-EN-lr 0,608; trần không SigLIP 0,618.
+- **Kết luận G4 (chốt 17/12):**
+  1. LLM không có lợi ích đo được, ở cả mức detector lẫn mức hệ thống.
+  2. Học món mới chỉ từ ảnh web cộng SigLIP đạt AP_novel 0,45–0,48, khoảng 75% trần.
+  3. Phương pháp thực dụng cho món mới là pseudo-box cộng SigLIP.
