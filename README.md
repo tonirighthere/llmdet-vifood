@@ -1,102 +1,87 @@
-# 🍜 LLMDet ViFood: Vietnamese Food Visual Grounding & Nutrition AI
+# ViFood-54: nhận diện và định vị món ăn Việt Nam trong ngữ cảnh từ vựng mở
 
-[![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
-[![PyTorch 2.10](https://img.shields.io/badge/PyTorch-2.10-orange.svg)](https://pytorch.org/)
-[![MMDetection](https://img.shields.io/badge/MMDetection-3.3.0-green.svg)](https://github.com/open-mmlab/mmdetection)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+Đồ án tốt nghiệp N3 — *Nghiên cứu mô hình thị giác–ngôn ngữ cho bài toán nhận diện và định vị món ăn Việt Nam trong ngữ cảnh từ vựng mở*.
+Thành viên: Trịnh Đắc Trường (B22DCKH130), Trần Văn Tuân (B22DCKH110).
 
-> **Hệ Thống Định Vị Món Ăn Việt Nam Bằng Ngôn Ngữ Tự Nhiên & Ước Tính Dinh Dưỡng**  
-> Nghiên cứu và thực nghiệm mô hình thị giác - ngôn ngữ **Grounding DINO (Swin-T + BERT)** thích ứng trên tập dữ liệu **ViFood-51** (51 món ăn Việt Nam truyền thống).
+Hệ thống 3 bước:
 
----
+1. **VLM (Gemini)** nhìn ảnh, liệt kê món (trong 54 lớp) và viết caption hình thái.
+2. **Detector Grounding DINO Swin-T + BERT** (fine-tune trên ViFood-54, có thí nghiệm giám sát LLM kiểu LLMDet) khoanh box cho từng tên món.
+3. **Dinh dưỡng**: tra bảng `nutrition_vifood54.json` (đối chiếu Bảng thành phần thực phẩm Việt Nam) và ước lượng khẩu phần theo diện tích box.
 
-## 📌 Điểm Nổi Bật Của Dự Án
+## Kết quả chính (test ViFood-54: 414 ảnh, 54 lớp)
 
-- **Vượt qua Rào cản Ngôn ngữ (Cross-Lingual Grounding):** Giải quyết triệt để vấn đề BERT bias tiếng Anh thông qua kỹ thuật **Rich Vietnamese Captions** và **Multi-Prompting** (x3 ngữ cảnh), nâng độ phủ **Recall từ 23.3% lên 56.5% (+142%)**.
-- **Bộ Dữ Liệu ViFood-1K Chuẩn Hóa:** 1,000 mâm cơm Việt Nam phân giải cao được gán nhãn 51 món ăn, đóng gói chuẩn định dạng ODVG (Object Detection in Visual Grounding) với 12,084 token spans positive khớp 100%.
-- **Huấn Luyện Đa Tỉ Lệ (Multi-Scale Res 800x1333):** Mở rộng không gian đặc trưng giúp phát hiện chuẩn xác từ các chi tiết nhỏ (sợi bún, rau thơm) đến các đĩa lớn, mâm cơm tổng thể.
-- **Tích Hợp Module Dinh Dưỡng Tự Động:** Cơ sở dữ liệu chuẩn hóa 51 món ăn gồm Calo (kcal), Đạm (g), Tinh bột (g), Chất béo (g) và cảnh báo sức khỏe.
-- **Ứng Dụng Web Demo Tương Tác:** Giao diện Gradio trực quan hỗ trợ phân tích ngôn ngữ tự nhiên tiếng Việt thông minh (`Smart NLP Parser`).
+| Thí nghiệm | Chỉ số | Kết quả |
+|---|---|---|
+| B0 zero-shot (MM-Grounding-DINO, chưa fine-tune) | mAP | 0,084 |
+| B1-EN-lr (chỉ OD, tên lớp tiếng Anh, lr đúng) | mAP | **0,543** |
+| B3b-EN-lr (OD + caption hình thái) | Grounding câu L2, R@1 | **0,896** |
+| Từ vựng mở 46 base / 8 novel | AP_novel | 0,071 → 0,556 (pseudo-box) → 0,608 (+SigLIP), trần 0,618 |
+| G4: E2a (không LLM, 2 seed) / E2b (có LLM) | AP_novel | 0,219 · 0,225 / 0,236 — Δ +0,017, KTC 95% [−0,035; +0,060] |
 
----
+Bảng số đầy đủ: `grounding_data/vifood54/EVAL_*.md`.
 
-## 📊 Bảng Kết Quả Thực Nghiệm Benchmark (COCO Metric)
+## Cấu trúc thư mục
 
-Đánh giá độc lập trên tập kiểm thử 100 ảnh validation (`instances_val.json`):
-
-| Mô hình / Thí nghiệm | Chiến lược Text Prompt | mAP (0.50:0.95) | mAP_50 | mAP_75 | mAP_l (Vật thể lớn) | Average Recall (AR) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Zero-Shot Baseline** | Trọng số gốc Swin-T chưa fine-tune | 0.026 | 0.034 | 0.031 | 0.030 | 0.392 (39.2%) |
-| **Exp 1: Short VI** | Prompt nhãn ngắn tiếng Việt (`phở . bánh mì .`) | 0.024 | 0.037 | 0.027 | 0.031 | 0.233 (23.3%) |
-| **Exp 2: Short EN** | Prompt nhãn ngắn tiếng Anh (`pho . bread .`) | 0.055 | 0.084 | 0.055 | 0.055 | 0.368 (36.8%) |
-| **Exp 3: Full VI Caption** | Câu miêu tả tự nhiên tiếng Việt phong phú | **0.055** | 0.074 | **0.066** | 0.057 | 0.543 (54.3%) |
-| **⭐ Exp 4: Multi-Prompt + Res 800** | **x3 Biến thể ngữ cảnh + Đa tỉ lệ (480-800x1333)** | 0.054 | **0.075** | 0.063 | **0.060** | **0.565 (56.5%) 🏆** |
-
----
-
-## 🗂 Cấu Trúc Dự Án
-
-```bash
-├── grounding_data/               # Dữ liệu gán nhãn Visual Grounding
-│   └── vifood/annotations/       # Instances JSON & ODVG JSONL (train/val)
-├── llmdet_vietnamese_food/       # Mã nguồn chính của hệ thống
-│   ├── app.py                    # Ứng dụng Web Demo AI & Phân tích Dinh Dưỡng
-│   ├── configs/                  # File cấu hình MMDetection & Grounding DINO
-│   ├── mmdet/                    # Lõi thư viện MMDetection tùy biến
-│   ├── nutrition_vifood_51.json  # Cơ sở dữ liệu dinh dưỡng 51 món ăn
-│   ├── mmdet_train.py            # Script khởi chạy huấn luyện
-│   └── mmdet_test.py             # Script chạy đánh giá benchmark định lượng
-├── scripts/                      # Bộ công cụ sinh dữ liệu & tiền xử lý
-│   ├── build_multi_prompt_odvg.py# Sinh x3 multi-prompt ODVG
-│   ├── enrich_and_build_odvg.py  # Sinh Dual-Caption & tính token spans
-│   └── prepare_vifood_1k.py      # Trích xuất và phân chia tập ViFood-1K
-├── sessions/                     # Toàn bộ 16 Session Logs chi tiết từng ngày
-│   ├── README.md                 # Mục lục các phiên làm việc
-│   └── PLAN_NEXT_STEPS.md        # Kế hoạch mở rộng nghiên cứu
-├── .gitignore                    # Loại trừ weights nặng (>100MB) & cache
-└── README.md
+```
+llmdet-vifood/
+├── scripts/vifood54/              # MÃ CỦA NHÓM — toàn bộ pipeline ViFood-54
+│   ├── build_vifood54.py          #   CVAT → annotations/ (taxonomy 54 lớp, split train/val/test)
+│   ├── taxonomy.json              #   định nghĩa 54 lớp, thuộc tính, base/novel
+│   ├── make_en_data.py            #   bộ annotation tên lớp tiếng Anh (BERT uncased bỏ dấu)
+│   ├── make_ov_split.py           #   split từ vựng mở 46/8, loại novel khỏi mọi giám sát
+│   ├── build_groundingcap.py      #   dữ liệu G4 dùng chung cho E2a/E2b (D1′ + D2)
+│   ├── captions/                  #   caption hình thái L1/L2, lint token BERT, caption mức ảnh (Qwen3-VL), verify_phrases
+│   ├── crawl/                     #   thu và duyệt ảnh web 8 món novel (nguồn mở có giấy phép)
+│   ├── weak/                      #   pseudo-box (teacher MM-GDINO Swin-L)
+│   ├── baselines/                 #   mốc YOLO / RT-DETR
+│   ├── colab/                     #   script chạy trên Colab (setup_colab.sh, run_groundingcap.sh, …)
+│   ├── analyze_eval.py, eval_grounding.py, eval_ov.py   # đánh giá
+│   └── fast_boot.py, cluster_boot.py, grounding_ci.py   # khoảng tin cậy bootstrap
+├── llmdet_vietnamese_food/        # fork LLMDet (MMDetection 3.x) + demo
+│   ├── configs/grounding_dino_swin_t_vifood54_*.py      # mỗi thí nghiệm một config (B1, B3b, B5, OV-*, E2a/E2b)
+│   ├── mmdet/                     #   thư viện; nhóm sửa text_transformers.py, odvg.py, grounding_dino.py
+│   ├── mmdet_train.py, mmdet_test.py
+│   ├── app_vifood54.py            #   demo Gradio 4 tab
+│   ├── vifood54_core.py           #   lõi suy luận: detect / ground / detect_ov / Nutrition
+│   ├── vifood54_vlm.py            #   bước Gemini
+│   └── portion_estimator.py, nutrition_vifood54.json
+├── grounding_data/vifood54/       # annotation đã dựng + báo cáo EVAL_*.md
+├── sessions/                      # nhật ký phiên, kế hoạch, bàn giao, hình báo cáo
+└── legacy/                        # mã giai đoạn ViFood-51 (tháng 9–10/2026), không còn dùng
 ```
 
----
+Không có trong git (xem `.gitignore`): checkpoint `work_dirs/`, ảnh gốc, trọng số `huggingface/`, khóa API.
 
-## 🚀 Hướng Dẫn Cài Đặt & Sử Dụng
+## Cài đặt
 
-### 1. Khởi tạo môi trường
+Môi trường đã dùng: Python 3.11, PyTorch 2.10, mmcv 2.2.0, transformers 4.57.1. Trên Colab:
+
 ```bash
-conda create -n vifood python=3.11 -y
-conda activate vifood
-
-# Cài đặt PyTorch và MMDetection dependencies
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
-pip install openmim
-mim install mmengine "mmcv>=2.0.0"
-pip install transformers timm gradio opencv-python Pillow
+bash scripts/vifood54/colab/setup_colab.sh
+python scripts/download_weights.py      # bert-base-uncased, LLaVA-OneVision-Qwen2-0.5B (LLMDet), checkpoint Grounding DINO Swin-T
 ```
 
-### 2. Chạy Ứng Dụng Web Demo
+## Chạy
+
 ```bash
+# dựng dữ liệu
+python scripts/vifood54/build_vifood54.py
+python scripts/vifood54/make_en_data.py
+python scripts/vifood54/make_ov_split.py
+
+# train / test một thí nghiệm
 cd llmdet_vietnamese_food
-python app.py
-```
-Truy cập tại: `http://localhost:7861`
+python mmdet_train.py configs/grounding_dino_swin_t_vifood54_b1_od_en.py
+python mmdet_test.py <config> <checkpoint> --out preds.pkl
+python ../scripts/vifood54/analyze_eval.py ...
 
-### 3. Huấn luyện Mô hình
-```bash
-python mmdet_train.py \
-    configs/grounding_dino_swin_t_vifood_multi_res800.py \
-    --work-dir work_dirs/vifood_multi_res800 \
-    --amp
+# demo (cần checkpoint trong work_dirs/ và biến môi trường GEMINI_API_KEY)
+python app_vifood54.py                  # http://localhost:7862
 ```
 
-### 4. Đánh giá Định lượng Benchmark (COCO Metric)
-```bash
-python mmdet_test.py \
-    configs/val/grounding_dino_swin_t_vifood_val.py \
-    work_dirs/vifood_multi_res800/iter_10000.pth \
-    --work-dir work_dirs/eval_exp4_multi_res800
-```
+Hướng dẫn chi tiết từng bước: `scripts/vifood54/RUNBOOK_OV_PSEUDO.md`, `sessions/README.md`, `README_CAPTION_TRAIN.md`.
 
----
+## Ghi nhận
 
-## 📜 Tài Liệu Học Thuật & Luận Văn
-Toàn bộ nhật ký thí nghiệm chi tiết phục vụ viết các chương Luận văn tốt nghiệp được lưu trữ trong thư mục [`sessions/`](sessions/README.md).
+Mã nền: [LLMDet](https://github.com/iSEE-Laboratory/LLMDet) (CVPR 2025) và [MMDetection](https://github.com/open-mmlab/mmdetection). Trọng số khởi tạo: MM-Grounding-DINO.
