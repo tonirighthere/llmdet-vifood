@@ -1519,21 +1519,63 @@ def options(models, default, thr, thr_label='Ngưỡng tin cậy'):
 
 # ───────────────────────────── giao diện ─────────────────────────────
 
-def _with_pick(fn):
-    """Bấm chạy ngay sau khi chọn ảnh mẫu: ô ảnh có thể chưa kịp nhận ảnh (trình duyệt còn đang tải) -> dùng đường dẫn
-    ảnh mẫu vừa chọn (State `pick`, cập nhật ngay khi chọn) thay vì báo lỗi chưa có ảnh."""
-    def run(image, pick, *args):
-        if (image is None or getattr(image, 'size', 0) == 0) and pick and os.path.exists(pick):
-            image = np.array(Image.open(pick).convert('RGB'))
-        return fn(image, *args)
-    return run
+_PICKS = {}  # (phiên, tab) -> (thời điểm, ảnh mẫu vừa chọn); None khi người dùng tự tải / xóa ảnh
 
 
-def _ground_with_pick(image, pick, sentence, thr, model_name):
-    """Như _with_pick cho Tab 2: ô ảnh chưa kịp nhận ảnh mẫu thì ô câu cũng chưa kịp nhận câu mẫu -> dùng cả hai."""
-    if (image is None or getattr(image, 'size', 0) == 0) and pick and os.path.exists(pick[0]):
-        image, sentence = np.array(Image.open(pick[0]).convert('RGB')), pick[1]
+def _sid(request):
+    return getattr(request, 'session_hash', None)
+
+
+def _remember(request, tab, value):
+    _PICKS[(_sid(request), tab)] = (time.time(), value)
+
+
+def _empty(image):
+    return image is None or getattr(image, 'size', 0) == 0
+
+
+def _recall(request, tab, state):
+    """Bấm chạy ngay sau khi chọn ảnh mẫu: ô ảnh có thể chưa kịp nhận ảnh -> lấy ảnh mẫu vừa chọn (State, hoặc bảng
+    _PICKS ghi ngay đầu thao tác chọn; chờ tối đa 3 s nếu thao tác chọn đang chạy) thay vì báo lỗi chưa có ảnh."""
+    if state:
+        return state
+    for _ in range(30):
+        v = _PICKS.get((_sid(request), tab))
+        if v is not None:
+            return v[1] if time.time() - v[0] < 120 else None
+        time.sleep(0.1)
+    return None
+
+
+def _load(path):
+    return np.array(Image.open(path).convert('RGB')) if path and os.path.exists(path) else None
+
+
+def _detect_pick(image, pick, thr, model_name, offline, request: gr.Request):
+    if _empty(image):
+        image = _load(_recall(request, 't1', pick))
+    return run_detect(image, thr, model_name, offline)
+
+
+def _ov_pick(image, pick, thr, model_name, request: gr.Request):
+    if _empty(image):
+        image = _load(_recall(request, 't3', pick))
+    return run_ov(image, thr, model_name)
+
+
+def _ground_with_pick(image, pick, sentence, thr, model_name, request: gr.Request):
+    """Tab 2: ô ảnh chưa kịp nhận ảnh mẫu thì ô câu cũng chưa kịp nhận câu mẫu -> dùng cả hai."""
+    if _empty(image):
+        v = _recall(request, 't2', pick)
+        if v:
+            image, sentence = _load(v[0]), v[1]
     return run_ground(image, sentence, thr, model_name)
+
+
+def _forget(tab):
+    def f(request: gr.Request):
+        _PICKS[(_sid(request), tab)] = (time.time(), None)
+    return f
 
 
 def _gallery_path(evt, fallback):
@@ -1547,12 +1589,41 @@ def _gallery_path(evt, fallback):
 
 _INIT_ROWS, _INIT_NAMES = filter_dictionary('all', '')
 _EXAMPLE_LABELS = [', '.join(cls) for _, cls, _ in EXAMPLES]
-_GROUND_EXAMPLES = [[p, cap] for p, _, cap in EXAMPLES] + [
-    [EXAMPLES[0][0], 'On the left is a crispy yellow sizzling crepe, on the right is fresh herbs and greens, and in the bottom left corner is a small bowl of dipping sauce.'],
-    [EXAMPLES[1][0], 'On the left is a basket of fresh herbs and greens, and five rectangular pieces of fermented pork wrapped in green leaves are scattered on the plate.'],
+# Ảnh + câu mẫu Tab 2: 8 ảnh tập test (khác món với ảnh mẫu Tab 1). 6 câu tiếng Anh là caption gốc của ảnh trong
+# grounding_data/vifood54/annotations_en/claude_grounding_test_withL2.jsonl; 2 câu tiếng Việt viết theo đúng ảnh.
+_GROUND_SET = [
+    ('vifood_2999_extracted/pho_multi_dish_00353.jpg', 'phở, rau sống, thịt bò',
+     'A large bowl of pho noodle soup is in the center, thin pinkish-brown meat slices. In the bottom right corner there '
+     'is a basket of fresh herbs and greens, mixed with white bean sprouts. Three servings of sliced beef are in the '
+     'center and at the bottom, thinly sliced.'),
+    ('vifood_2999_extracted/com_tam_detail_00036.jpg', 'cơm tấm, heo quay, giò lụa',
+     'A large plate of broken rice is in the center, with cucumber and tomato, dark-brown grilled pork chop. In the '
+     'center there is a plate of roast pork, glossy with oil, cut into thick slices. In the top right corner is a plate '
+     'of vietnamese pork ham, cut into slices or rounds.'),
+    ('vifood_2999_extracted/banh_mi_multi_dish_00073.jpg', 'bánh mì, giò lụa, rau sống',
+     'Across the table there are several servings of vietnamese pork ham, light pink pork roll, cut into slices or '
+     'rounds. In the top left corner and on the left there are three pieces of baguette sandwich, green leaves and meat '
+     'slices showing inside, long loaf with a golden-brown crust. At the top there is a plate of fresh herbs and greens, '
+     'dark and light green leaves, many kinds of leaves.'),
+    ('vifood_2999_extracted/banh_cuon_detail_00048.jpg', 'bánh cuốn, bún thịt nướng',
+     'Across the table there are three servings of steamed rice rolls, lined up in a row on the plate, glossy white '
+     'surface. Two bowls of grilled pork noodle bowl are in the top left corner and in the bottom right corner, '
+     'sprinkled with roasted peanuts.'),
+    ('vifood_2999_extracted/bun_rieu_detail_00086.jpg', 'bún riêu, quẩy, rau sống',
+     'Three bowls of crab noodle soup are scattered across the table, golden fried tofu pieces. On the left there is a '
+     'basket of fresh herbs and greens, many kinds of leaves, mixed with white bean sprouts. In the center there is a '
+     'plate of fried dough sticks, long and puffy, two strips joined together.'),
+    ('vifood_2999_extracted/goi_detail_00020.jpg', 'gà quay, gỏi, đồ chấm',
+     'A large plate of roasted chicken is at the bottom, whole legs or large pieces. Two servings of shredded salad are '
+     'in the top left corner and in the top right corner, colorful shredded vegetables. In the bottom left corner there '
+     'is a small bowl of dipping sauce, red chili slices floating on top, reddish-brown or yellow liquid.'),
+    ('vifood_2999_extracted/com_chien_multi_dish_00015.jpg', 'VI · cơm chiên, cua',
+     'Ở chính giữa có một đĩa cơm chiên rắc hành lá, phía trên là một con cua vỏ đỏ cam, càng dài xòe ra.'),
+    ('vifood_2999_extracted/xoi_xeo_multi_dish_00038.jpg', 'VI · xôi, giò lụa',
+     'Hai phần xôi ở góc trên bên phải và phía dưới, rắc hành phi vàng; một đĩa giò lụa bọc lá chuối ở góc dưới bên phải.'),
 ]
-# chú thích ảnh mẫu Tab 2: tên món của ảnh; 2 câu cuối là câu tiếng Anh tả vị trí
-_GROUND_LABELS = _EXAMPLE_LABELS + [f'EN · {_EXAMPLE_LABELS[0]}', f'EN · {_EXAMPLE_LABELS[1]}']
+_GROUND_EXAMPLES = [[os.path.join(core.ROOT, f), cap] for f, _, cap in _GROUND_SET]
+_GROUND_LABELS = [lbl for _, lbl, _ in _GROUND_SET]
 
 with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD + PASTE_HEAD, title='ViFood-54 · Nhận diện món Việt', theme=THEME, css=CSS) as demo:
     with gr.Sidebar(open=True, width=250, elem_classes='vf-side'):
@@ -1600,14 +1671,17 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD + PASTE_HEAD, title='ViFood-54 · Nh
             outs = [d_out, d_html, d_info, d_vlm, d_cap, d_state]
             d_img.change(clear_detect_state, None, [d_state, d_cap], queue=False)
 
-            def _pick_example(evt: gr.SelectData):
+            def _pick_example(evt: gr.SelectData, request: gr.Request):
                 path = _gallery_path(evt, EXAMPLES[evt.index][0])
+                _remember(request, 't1', path)
                 return path, path
 
             d_examples.select(_pick_example, None, [d_img, d_pick], queue=False)
             d_img.upload(lambda: None, None, d_pick, queue=False)
+            d_img.upload(_forget('t1'), None, None, queue=False)
             d_img.clear(lambda: None, None, d_pick, queue=False)
-            d_btn.click(_with_pick(run_detect), [d_img, d_pick, d_thr, d_model, d_offline], outs)
+            d_img.clear(_forget('t1'), None, None, queue=False)
+            d_btn.click(_detect_pick, [d_img, d_pick, d_thr, d_model, d_offline], outs)
             d_rebtn.click(run_recaption, [d_img, d_cap, d_thr, d_model, d_state], outs)
             d_restore.click(restore_caption, [d_state, d_model, d_cap], d_cap)
 
@@ -1636,14 +1710,17 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD + PASTE_HEAD, title='ViFood-54 · Nh
                                      elem_classes='vf-out-img')
                     g_table = gr.HTML(empty('Mỗi tên món trong câu sẽ được tô màu khớp với box và bảng đối chiếu hiện ở đây.'))
 
-            def _pick_ground(evt: gr.SelectData):
+            def _pick_ground(evt: gr.SelectData, request: gr.Request):
                 path = _gallery_path(evt, _GROUND_EXAMPLES[evt.index][0])
+                _remember(request, 't2', (path, _GROUND_EXAMPLES[evt.index][1]))
                 return path, _GROUND_EXAMPLES[evt.index][1], (path, _GROUND_EXAMPLES[evt.index][1])
 
             g_pick = gr.State(None)
             g_examples.select(_pick_ground, None, [g_img, g_text, g_pick], queue=False)
             g_img.upload(lambda: None, None, g_pick, queue=False)
+            g_img.upload(_forget('t2'), None, None, queue=False)
             g_img.clear(lambda: None, None, g_pick, queue=False)
+            g_img.clear(_forget('t2'), None, None, queue=False)
             g_btn.click(_ground_with_pick, [g_img, g_pick, g_text, g_thr, g_model], [g_out, g_info, g_table])
 
         # ── Tab 3 ──
@@ -1672,15 +1749,18 @@ with gr.Blocks(head=STICKY_HEAD + SIDE_HEAD + PASTE_HEAD, title='ViFood-54 · Nh
                     with gr.Accordion('Về thí nghiệm món mới', open=False):
                         gr.HTML(OV_ABOUT)
 
-            def _pick_ov(evt: gr.SelectData):
+            def _pick_ov(evt: gr.SelectData, request: gr.Request):
                 path = _gallery_path(evt, OV_EXAMPLES[evt.index][0])
+                _remember(request, 't3', path)
                 return path, path
 
             o_pick = gr.State(None)
             o_examples.select(_pick_ov, None, [o_img, o_pick], queue=False)
             o_img.upload(lambda: None, None, o_pick, queue=False)
+            o_img.upload(_forget('t3'), None, None, queue=False)
             o_img.clear(lambda: None, None, o_pick, queue=False)
-            o_btn.click(_with_pick(run_ov), [o_img, o_pick, o_thr, o_model], [o_det, o_sig, o_info, o_summary, o_table])
+            o_img.clear(_forget('t3'), None, None, queue=False)
+            o_btn.click(_ov_pick, [o_img, o_pick, o_thr, o_model], [o_det, o_sig, o_info, o_summary, o_table])
 
         # ── Tab 4 ──
         with gr.TabItem('Từ điển món', id='t4'):

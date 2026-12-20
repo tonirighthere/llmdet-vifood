@@ -608,7 +608,8 @@ def draw(img_rgb, items, labels, *, show_corners=True, fill_alpha=14):
     font_path = FONT_BOLD_PATH if os.path.exists(FONT_BOLD_PATH) else FONT_PATH
     font = ImageFont.truetype(font_path, size) if os.path.exists(font_path) else ImageFont.load_default()
 
-    # Vẽ toàn bộ khung trước để nhãn không bị đường viền hộp khác đè lên
+    # ImageDraw trên lớp RGBA ghi đè điểm ảnh (không pha màu): vẽ nền hay viền bóng của box sau sẽ xóa viền box trước
+    # ở chỗ chồng nhau. Vẽ theo lượt: nền mọi box -> viền bóng mọi box -> viền màu + góc mọi box -> nhãn.
     boxes_meta = []
     for it, text in zip(items, labels):
         color = color_for(it['name'])
@@ -616,9 +617,18 @@ def draw(img_rgb, items, labels, *, show_corners=True, fill_alpha=14):
         y1 = max(1, min(max(1, H - 3), int(round(it['box'][1]))))
         x2 = max(x1 + 2, min(max(3, W - 1), int(round(it['box'][2]))))
         y2 = max(y1 + 2, min(max(3, H - 1), int(round(it['box'][3]))))
-        if fill_alpha > 0:
-            d.rectangle([x1, y1, x2, y2], fill=(*color, fill_alpha))
+        boxes_meta.append((x1, y1, x2, y2, color, text))
+    if fill_alpha > 0:
+        fill_layer = Image.new('RGBA', base.size, (0, 0, 0, 0))  # nền mờ chồng nhau thì pha màu, không xóa nhau
+        for x1, y1, x2, y2, color, _ in boxes_meta:
+            one = Image.new('RGBA', base.size, (0, 0, 0, 0))
+            ImageDraw.Draw(one).rectangle([x1, y1, x2, y2], fill=(*color, fill_alpha))
+            fill_layer = Image.alpha_composite(fill_layer, one)
+        overlay = Image.alpha_composite(overlay, fill_layer)
+        d = ImageDraw.Draw(overlay)
+    for x1, y1, x2, y2, color, _ in boxes_meta:
         d.rectangle([x1, y1, x2, y2], outline=(18, 14, 12, 120), width=lw + 2)
+    for x1, y1, x2, y2, color, _ in boxes_meta:
         d.rectangle([x1, y1, x2, y2], outline=(*color, 240), width=lw)
         if show_corners:
             cl = min(corner_len, max(4, (x2 - x1) // 4), max(4, (y2 - y1) // 4))
@@ -627,8 +637,7 @@ def draw(img_rgb, items, labels, *, show_corners=True, fill_alpha=14):
             d.line([(x1, y1 + cl), (x1, y1), (x1 + cl, y1)], fill=cc, width=cw)
             d.line([(x2 - cl, y1), (x2, y1), (x2, y1 + cl)], fill=cc, width=cw)
             d.line([(x1, y2 - cl), (x1, y2), (x1 + cl, y2)], fill=cc, width=cw)
-            d.line([(x2 - cl, y2), (x2, y2), (x2 - cl, y2)], fill=cc, width=cw)
-        boxes_meta.append((x1, y1, x2, y2, color, text))
+            d.line([(x2 - cl, y2), (x2, y2), (x2, y2 - cl)], fill=cc, width=cw)
 
     placed = []
     pad_x = max(7, size // 2)

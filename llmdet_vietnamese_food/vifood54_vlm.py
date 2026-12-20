@@ -27,8 +27,8 @@ import vifood54_core as core
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']
 _NO_SAMPLING = {'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-flash-latest'}
-TIMEOUT_S = int(os.environ.get('GEMINI_TIMEOUT_S', 45))  # mỗi model
-BUDGET_S = int(os.environ.get('GEMINI_BUDGET_S', 60))  # tổng mọi lần thử, quá thì bỏ (rơi về prompt 54 lớp)
+TIMEOUT_S = int(os.environ.get('GEMINI_TIMEOUT_S', 20))  # mỗi model (bình thường 3–9 s; 503/504 thì đổi model sớm)
+BUDGET_S = int(os.environ.get('GEMINI_BUDGET_S', 30))  # tổng mọi lần thử, quá thì bỏ (rơi về prompt 54 lớp)
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_LOADED = False
@@ -214,6 +214,19 @@ def _count(v):
     return max(1, min(20, int(m.group()))) if m else 1
 
 
+def _parse_json(text):
+    """JSON Gemini trả: đôi khi bọc ```json, có chữ thừa quanh object hoặc dấu phẩy thừa trước } / ] -> sửa rồi đọc,
+    tránh bỏ cả câu trả lời và mất thêm một lượt gọi model khác."""
+    t = re.sub(r'^```(json)?|```$', '', (text or '').strip()).strip()
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        i, j = t.find('{'), t.rfind('}')
+        if i >= 0 and j > i:
+            t = t[i:j + 1]
+        return json.loads(re.sub(r',\s*([}\]])', r'\1', t))
+
+
 def describe(img_rgb):
     """-> dict(dishes=[{'name','count','position','raw'}], other=[str], other_open=[{'name_vi','name_en'}],
     caption, caption_en, description, model, ms, cached, error)."""
@@ -250,7 +263,7 @@ def describe(img_rgb):
                 config=types.GenerateContentConfig(
                     response_mime_type='application/json', **({} if m in _NO_SAMPLING else {'temperature': 0.0}),
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
-            data = json.loads(re.sub(r'^```(json)?|```$', '', (res.text or '').strip()).strip())
+            data = _parse_json(res.text)
             if isinstance(data, list) and data and isinstance(data[0], dict):  # đôi khi Gemini bọc kết quả trong mảng
                 data = data[0]
             if not isinstance(data, dict):
