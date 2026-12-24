@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kiểm thử tự động cho ViFood-54 demo (core, VLM cache/lint, handlers Tab 1-5 và bảo mật HTML)."""
+"""Kiểm thử tự động cho ViFood-54 demo (core, VLM cache/lint, xử lý và HTML của 4 trang)."""
 import json
 import os
 import sys
@@ -312,10 +312,10 @@ def test_ground_caption_fixes_and_od_routing(monkeypatch):
     assert any('chỉ học OD' in w for w in od_warns)
 
 
-def test_handlers_end_to_end_and_xss(monkeypatch):
-    img = _rgb()
-    m_b3b = _model('B3b-EN-lr')
-    m_b1 = _model('B1-EN-lr')
+XSS = '<script>alert(1)</script>'
+
+
+def _mock_core(monkeypatch):
     monkeypatch.setattr(core, 'is_loaded', lambda name: True)
     monkeypatch.setattr(core, 'is_siglip_loaded', lambda: True)
     monkeypatch.setattr(core, 'detect', lambda im, m, thr=0.3: [{'name': 'phở', 'box': [10, 10, 150, 140], 'score': 0.82}])
@@ -328,61 +328,106 @@ def test_handlers_end_to_end_and_xss(monkeypatch):
         ),
     )
 
-    # 1. Offline mode
-    vis, nut_html, info, vlm_html, cap, state = app.run_detect(img, 0.3, m_b3b, offline=True)
-    assert vis.shape == img.shape and state['offline'] is True and cap == ''
-    assert 'Detector 54 lớp' in info
 
-    # 2. Online mode với payload chứa <script> từ VLM
-    xss_vlm = {
+def _vlm(**kw):
+    return dict({
         'dishes': [{'name': 'phở', 'count': 1, 'position': 'chính giữa', 'raw': 'phở'}],
-        'other': ['<script>alert(1)</script>'],
-        'other_open': [{'name_vi': '<script>alert(1)</script>', 'name_en': 'bad'}],
-        'caption': 'Có một tô phở <script>alert(1)</script>.',
-        'caption_en': 'A bowl of pho noodle soup is in the center.',
-        'description': '<script>alert(1)</script>',
-        'model': 'gemini-mock', 'ms': 12.0, 'cached': False, 'error': None,
-    }
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: dict(xss_vlm))
-    vis, nut_html, info, vlm_html, cap, state = app.run_detect(img, 0.3, m_b3b, offline=False)
-    assert '<script>' not in vlm_html and '<script>' not in info and '&lt;script&gt;' in vlm_html
-    assert 'Gemini + Caption EN' in info
+        'other': [XSS], 'other_open': [{'name_vi': XSS, 'name_en': 'bad'}],
+        'caption': f'Có một tô phở {XSS}.', 'caption_en': f'A bowl of pho noodle soup is in the center {XSS}.',
+        'description': XSS, 'model': 'gemini-mock', 'ms': 12.0, 'cached': False, 'error': None,
+    }, **kw)
 
-    # 3. Online OD-only model mode + restore_caption
-    _, _, info_od, _, cap_od, state_od = app.run_detect(img, 0.3, m_b1, offline=False)
-    assert 'Tên món (OD)' in info_od
-    assert cap_od == 'pho noodle soup.'
-    assert app.restore_caption(state_od, m_b1, 'x') == 'pho noodle soup.'
-    assert app.clear_detect_state() == (None, '')
 
-    # 4. Fallback khi Gemini lỗi
-    err_vlm = dict(xss_vlm, error='429 ResourceExhausted <script>alert(9)</script>')
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: err_vlm)
-    _, _, info_fb, vlm_fb, _, _ = app.run_detect(img, 0.3, m_b3b, offline=False)
-    assert 'Dự phòng' in info_fb and '<script>' not in vlm_fb
+def test_detect_flow(monkeypatch):
+    img, m_b3b, m_b1 = _rgb(), _model('B3b-EN-lr'), _model('B1-EN-lr')
+    _mock_core(monkeypatch)
+    monkeypatch.setattr(vlm_mod, 'prepare_caption_en', lambda c, d=(): (c, []))
 
-    # 5. Recaption
-    _, _, info_re, _, _, _ = app.run_recaption(img, 'A bowl of pho noodle soup is here.', 0.3, m_b3b, state)
-    assert 'Theo caption đã sửa' in info_re
+    # Tắt Gemini: không được gọi describe
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: pytest.fail('đã tắt Gemini mà vẫn gọi'))
+    st = app.run_detect(img, 0.3, m_b3b, offline=True)
+    assert [i['name'] for i in st['items']] == ['phở'] and st['caption'] == '' and 'không dùng Gemini' in st['meta']
 
-    # 6. Tab 2: Grounding + XSS + unknown dish
-    _, g_info, g_tbl = app.run_ground(img, 'Ở giữa có tô phở <script>alert(2)</script>.', 0.35, m_b3b)
-    assert '<script>' not in g_tbl and '<script>' not in g_info and '&lt;script&gt;' in g_tbl
+    # Có Gemini; tên món mới và caption chứa <script> phải được thoát
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm())
+    monkeypatch.setattr(core, 'detect_open', lambda *a, **kw: [{'name': XSS, 'box': [160, 10, 300, 200], 'score': 0.6, 'open': True}])
+    st = app.run_detect(img, 0.3, m_b3b)
+    page = app.result_view(st)
+    assert '<script>' not in page and '&lt;script&gt;' in page
+    assert len(st['items']) == 2 and page.count("class='bx'") == 2 and page.count("class='row'") == 2
+    kcal = app.NUTRITION.summarize([app.NUTRITION.portion('phở', [10, 10, 150, 140], img.shape)])['kcal']
+    assert f"<span class='hi n'>{app.fmt_int(kcal)}</span>" in page  # món ngoài 54 lớp không cộng vào tổng
+    assert app.LIMITS_TEXT in page and 'chỉ để tham khảo' in page  # góp ý GVHD: luôn nêu giới hạn
+    monkeypatch.setattr(core, 'detect_open', lambda *a, **kw: [])
 
+    # Mô hình chỉ học OD: caption rút về prompt tên món
+    assert app.run_detect(img, 0.3, m_b1)['caption'] == 'pho noodle soup.'
+
+    # Gemini lỗi: dùng prompt đủ 54 tên, vẫn có kết quả
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm(error=f'429 {XSS}'))
+    st = app.run_detect(img, 0.3, m_b3b)
+    assert [i['name'] for i in st['items']] == ['phở'] and '<script>' not in app.result_view(st)
+
+    # Khoanh lại theo câu sửa, không gọi Gemini
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: pytest.fail('khoanh lại không được gọi Gemini'))
+    st2 = app.run_recaption('A bowl of pho noodle soup is here.', 0.3, m_b3b, st)
+    assert st2['caption'] == 'A bowl of pho noodle soup is here.' and len(st2['items']) == 1
+    with pytest.raises(gr.Error):
+        app.run_recaption('   ', 0.3, m_b3b, st)
+
+    # Không có món nào
+    assert 'Không thấy món' in app.result_view(dict(st, items=[]))
+
+
+def test_detect_events(monkeypatch):
+    _mock_core(monkeypatch)
+    monkeypatch.setattr(vlm_mod, 'prepare_caption_en', lambda c, d=(): (c, []))
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm(other=[], other_open=[]))
+    steps = list(app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), True))
+    assert "class='scan'" in steps[0][0] and steps[1][1] == 'Khoanh món' and "class='ds'" in steps[-1][0]
+    assert all(s[3] is None or s[3] == gr.skip() for s in steps)  # ô ảnh được xóa để nhận ảnh kế tiếp
+
+    # Lỗi giữa chừng: quay về màn bắt đầu rồi mới báo lỗi, không lộ chi tiết
+    monkeypatch.setattr(core, 'ground', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('CUDA bí mật')))
+    gen, last = app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), True), None
+    with pytest.raises(gr.Error) as e:
+        for last in gen:
+            pass
+    assert 'Mâm này' in last[0] and 'CUDA' not in str(e.value)
+
+
+def test_ground_and_ov(monkeypatch):
+    img, m_b3b = _rgb(), _model('B3b-EN-lr')
+    _mock_core(monkeypatch)
+    q, page = app.on_find(f'Ở giữa có tô phở {XSS}.', 0.35, m_b3b, img)
+    assert '<script>' not in q + page and '&lt;script&gt;' in q and '<mark' in q and page.count("class='bx'") == 1
+
+    # Món có trong câu nhưng không khoanh được thì gạch
+    monkeypatch.setattr(core, 'ground', lambda im, m, s, thr=0.3, top1_thr=0.1: (
+        [{'name': 'phở', 'surface': 'phở', 'span': [0, 3]}], []))
+    assert "class='miss'" in app.on_find('Phở', 0.35, m_b3b, img)[0]
     monkeypatch.setattr(core, 'ground', lambda im, m, s, thr=0.3, top1_thr=0.1: ([], []))
-    _, g_info0, g_tbl0 = app.run_ground(img, 'Pizza phô mai không có trong danh mục', 0.35, m_b3b)
-    assert '0 cụm khớp' in g_info0 and 'Từ điển món' in g_tbl0
+    with pytest.raises(gr.Error):
+        app.on_find('Pizza phô mai', 0.35, m_b3b, img)
+    with pytest.raises(gr.Error):
+        app.on_find('Tô phở', 0.35, m_b3b, None)
 
-    # 7. Tab 3: OV khi det có box nhưng SigLIP đẩy xuống dưới ngưỡng
-    ov_name = next(iter(core.OV_MODELS))
-    det_only = [{'name': 'phở', 'box': [1, 1, 20, 20], 'score': 0.35, 'det_name': 'phở', 'det_score': 0.35,
-                 'sig_name': 'cơm tấm', 'sig_p': 0.1, 'novel': False}]
-    monkeypatch.setattr(core, 'detect_ov', lambda im, m, thr=0.3: (det_only, []))
-    _, _, o_info, _, o_tbl = app.run_ov(img, 0.3, ov_name)
-    assert '1 box' in o_info and 'trộn hình học' in o_tbl
+    det = [{'name': 'mì Quảng', 'box': [1, 1, 90, 90], 'score': 0.5}]
+    sig = [{'name': 'cao lầu', 'box': [1, 1, 90, 90], 'score': 0.4}]
+    monkeypatch.setattr(core, 'OV_MODELS', {'OV-test: x': {}})
+    monkeypatch.setattr(core, 'detect_ov', lambda im, m, thr=0.3: (det, sig))
+    page, _ = app.on_ov(img, 0.3, 'OV-test: x')
+    assert 'mì Quảng<b>' in page and 'cao lầu<b>' in page and '0,608' in page
+    with pytest.raises(gr.Error):
+        app.on_ov(img, 0.3, 'không có')
 
-    # 8. Tab 5: Dictionary filter & row select
-    rows, names, detail = app.on_dict_filter('novel', '')
-    assert len(names) == 8 and len(rows) == 8 and names[0].capitalize() in detail
-    evt = gr.SelectData(target=None, data={'index': (0, 0), 'value': rows[0][0], 'row_value': rows[0]})
-    assert names[0].capitalize() in app.on_dict_select(evt, names)
+
+def test_dictionary_and_assets():
+    assert len(app.DISHES) == 54 and sum(d['new'] for d in app.DISHES) == 8
+    page = app.dish_view(app.DISHES)
+    assert page.count("data-act='dish'") == 54
+    with open(os.path.join(app.UI, 'dish_photos.json'), encoding='utf-8') as f:
+        assert set(json.load(f)) == set(core.CLASS_NAMES)
+    assert 'https://fonts' not in app.HEAD and app.HEAD.count('font/woff2') == 8  # chạy được khi không có internet
+    boxes = [{'name': 'phở', 'box': [i, i, i + 40, i + 40], 'score': 0.5} for i in range(5)]
+    assert app.photo(_rgb(), boxes).count("class='tg off'") == 4  # nhiều hộp cùng món: chỉ một nhãn

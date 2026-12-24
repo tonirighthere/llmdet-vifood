@@ -42,10 +42,11 @@ llmdet-vifood/
 │   ├── configs/grounding_dino_swin_t_vifood54_*.py      # mỗi thí nghiệm một config (B1, B3b, B5, OV-*, E2a/E2b)
 │   ├── mmdet/                     #   thư viện; nhóm sửa text_transformers.py, odvg.py, grounding_dino.py
 │   ├── mmdet_train.py, mmdet_test.py
-│   ├── app_vifood54.py            #   demo Gradio 4 tab
+│   ├── app_vifood54.py            #   demo Gradio 5: nhận diện, tìm món, món mới, 54 món
+│   ├── ui/                        #   giao diện demo: style.css, app.js, phông, danh sách ảnh cắt 54 món
 │   ├── vifood54_core.py           #   lõi suy luận: detect / ground / detect_ov / Nutrition
 │   ├── vifood54_vlm.py            #   bước Gemini
-│   └── portion_estimator.py, nutrition_vifood54.json
+│   └── nutrition_vifood54.json    #   bảng dinh dưỡng (portion_estimator.py chỉ dùng cho demo ViFood-51 cũ)
 ├── grounding_data/vifood54/       # annotation đã dựng + báo cáo EVAL_*.md
 ├── sessions/                      # nhật ký phiên, kế hoạch, bàn giao, hình báo cáo
 └── legacy/                        # mã giai đoạn ViFood-51 (tháng 9–10/2026), không còn dùng
