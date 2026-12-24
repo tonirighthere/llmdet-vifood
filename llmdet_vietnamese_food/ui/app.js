@@ -3,7 +3,7 @@
 (() => {
   const root = document.documentElement, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const VF = window.VF = { v: '' };
-  root.dataset.tab = '1';
+  root.dataset.tab = '1'; root.dataset.cap = 'vi';  /* cap: caption đang hiện bằng tiếng Việt hay tiếng Anh, giữ nguyên khi đổi ảnh */
 
   const tab = () => root.dataset.tab;
   const press = (id) => { const b = $(`#bridge #${id}`); (b && b.tagName !== 'BUTTON' && $('button', b) || b)?.click(); };
@@ -47,6 +47,13 @@
     };
   }
 
+  /* khung caption cao vừa đủ để thấy hết câu (tối đa theo max-height trong style.css) */
+  function fit(focus) {
+    const t = $('.pan.ed .cap [data-l=' + root.dataset.cap + ']'); if (!t) return;
+    t.style.height = 'auto'; t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px';
+    if (focus) t.focus({ preventScroll: true });
+  }
+
   /* ── nút ── */
   const find = () => { const q = $('#p2 .q'); busy(true); send('find2', q ? q.innerText.replace(/\s+/g, ' ').trim() : ''); };
   document.addEventListener('click', (e) => {
@@ -60,10 +67,11 @@
       else if (k === 'pick') { busy(true); send('pick' + tab(), a.dataset.i); }
       else if (k === 'again') press('again' + tab());
       else if (k === 'find') find();
-      else if (k === 'edit') { const p = a.closest('.pan'); p.classList.add('ed'); $('textarea', p)?.focus(); }
+      else if (k === 'edit') { const p = a.closest('.pan'); p.classList.add('ed'); fit(true); }
+      else if (k === 'lang') { root.dataset.cap = root.dataset.cap === 'vi' ? 'en' : 'vi'; fit(true); }
       else if (k === 'close') a.closest('.pan').classList.remove('ed');
-      else if (k === 'undo') { const t = $('textarea', a.closest('.cap')); t.value = t.defaultValue; }
-      else if (k === 'recap') { busy(true); send('recap1', $('textarea', a.closest('.cap')).value); }
+      else if (k === 'undo') { const c = a.closest('.cap'); $$('textarea', c).forEach(t => { t.value = t.defaultValue; }); delete c.dataset.l; fit(); }
+      else if (k === 'recap') { const c = a.closest('.cap'), l = c.dataset.l || 'en'; busy(true); send('recap1', l + ':' + $(`[data-l=${l}]`, c).value); }
       else if (k === 'dish') dish(+a.dataset.i);
       return;
     }
@@ -129,6 +137,7 @@
     $('.al span', el).textContent = d.a.join(' · '); $('.al', el).style.visibility = d.a.length ? '' : 'hidden';
   }
   document.addEventListener('input', (e) => {
+    if (e.target.matches('.cap textarea')) { e.target.closest('.cap').dataset.l = e.target.dataset.l; fit(); return; }  /* bản sửa sau cùng là bản được dùng */
     if (e.target.id !== 'dq') return;
     const q = plain(e.target.value.trim()); let first = -1;
     $$('#p4 .grid .cir').forEach(c => { const ok = !q || plain(window.VF_DISHES[+c.dataset.i].h).includes(q); c.style.display = ok ? '' : 'none'; if (ok && first < 0) first = +c.dataset.i; });
@@ -137,7 +146,7 @@
 
   /* ── theo dõi Gradio vẽ lại ── */
   function tidy() {
-    $$('.pic').forEach(place);
+    $$('.pic').forEach(place); fit();
     const b = $('#p2 .band'); if (b?.offsetHeight) root.style.setProperty('--bh', b.offsetHeight + 'px');
   }
   let raf = 0;

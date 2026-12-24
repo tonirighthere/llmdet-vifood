@@ -9,7 +9,8 @@ caption (`vifood54_core.ground`, giống `eval_grounding.py`).
 
 API key: biến môi trường GEMINI_API_KEY / GOOGLE_API_KEY, hoặc file `.env` / `.gemini_key` cạnh file
 này (đã gitignore). Không có key mặc định trong mã, key không được in ra log.
-Ảnh được gửi lên Google Gemini API; kết quả được nhớ theo hash ảnh trong phiên chạy.
+Ảnh được gửi lên Google Gemini API; kết quả được nhớ theo ảnh + model. Câu người dùng sửa chỉ gửi phần chữ để dịch.
+Cần google-genai >= 1.51 (thinking_level).
 """
 import copy
 import hashlib
@@ -25,19 +26,24 @@ from PIL import Image
 import vifood54_core as core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']
-_NO_SAMPLING = {'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-flash-latest'}
+# Model -> tên ngắn hiện trên giao diện. Hai model đầu chọn được trong Tùy chọn (đầu tiên = mặc định), còn lại chỉ để dự phòng.
+MODELS = {'gemini-helium': 'Helium', 'gemini-3.5-flash-lite': '3.5 Flash-Lite', 'gemini-3.6-flash': '3.6 Flash',
+          'gemini-flash-latest': 'Flash'}
+CHOICES = list(MODELS)[:2]
+TRANSLATOR = 'gemini-3.5-flash-lite'  # dịch câu người dùng sửa: việc ngắn, cần nhanh
+_THINKING = {'gemini-helium': 'LOW'}  # mặc định của Helium là HIGH, dễ quá TIMEOUT_S; model khác giữ mặc định
 TIMEOUT_S = int(os.environ.get('GEMINI_TIMEOUT_S', 20))  # mỗi model (bình thường 3–9 s; 503/504 thì đổi model sớm)
 BUDGET_S = int(os.environ.get('GEMINI_BUDGET_S', 30))  # tổng mọi lần thử, quá thì bỏ (rơi về prompt 54 lớp)
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_LOADED = False
-CACHE_VERSION = 2
+CACHE_VERSION = 3  # 3: khóa cache = ảnh + model (bản 2 chỉ theo ảnh)
 MAX_CACHE_ENTRIES = 500
 # Cache Gemini để trên ổ local (ổ mạng SMB hay treo); không có thư mục local thì về work_dirs/ của repo.
 CACHE_PATH = os.environ.get('VIFOOD_VLM_CACHE') or os.path.join(
     core.LOCAL_ROOT if core.LOCAL_ROOT and os.path.isdir(core.LOCAL_ROOT) else os.path.join(core.ROOT, 'work_dirs'),
     'vlm_cache.json')
+_TR_CACHE = {}  # (câu, ngôn ngữ đích) -> bản dịch, chỉ giữ trong phiên
 _CACHE_FIELDS = ('dishes', 'other', 'other_open', 'caption', 'caption_en', 'description', 'model', 'ms', 'error')
 
 
@@ -164,11 +170,13 @@ def _ensure_cache_loaded_locked():
     try:
         with open(CACHE_PATH, encoding='utf-8') as f:
             payload = json.load(f)
-        if not isinstance(payload, dict) or payload.get('version') != CACHE_VERSION:
+        if not isinstance(payload, dict) or payload.get('version') not in (2, CACHE_VERSION):
             return
         entries = payload.get('entries')
         if not isinstance(entries, dict):
             return
+        if payload['version'] == 2:
+            entries = {f"{k}:{v.get('model')}": v for k, v in entries.items() if isinstance(v, dict)}
         for k, v in entries.items():
             if isinstance(k, str) and isinstance(v, dict) and k not in _CACHE:
                 _CACHE[k] = {field: copy.deepcopy(v[field]) for field in _CACHE_FIELDS if field in v}
@@ -200,6 +208,7 @@ def clear_cache(disk=False):
     global _CACHE_LOADED
     with _CACHE_LOCK:
         _CACHE.clear()
+        _TR_CACHE.clear()
         _CACHE_LOADED = False
         if disk and os.path.exists(CACHE_PATH):
             try:
@@ -227,89 +236,159 @@ def _parse_json(text):
         return json.loads(re.sub(r',\s*([}\]])', r'\1', t))
 
 
-def describe(img_rgb):
-    """-> dict(dishes=[{'name','count','position','raw'}], other=[str], other_open=[{'name_vi','name_en'}],
-    caption, caption_en, description, model, ms, cached, error)."""
-    t0 = time.time()
-    pil = Image.fromarray(img_rgb).convert('RGB')
-    pil.thumbnail((1280, 1280))
-    key = _hash(pil)
+def _chain(model=None):
+    """Thứ tự gọi: model được chọn trước, rồi tới các model còn lại."""
+    first = model if model in MODELS else CHOICES[0]
+    return [first] + [m for m in MODELS if m != first]
+
+
+def _cached(key):
+    """Kết quả đã lưu của cặp ảnh + model (hoặc None)."""
     with _CACHE_LOCK:
         _ensure_cache_loaded_locked()
-        if key in _CACHE:
-            _CACHE[key] = _CACHE.pop(key)  # cập nhật LRU
-            out = copy.deepcopy(_CACHE[key])
-            out['cached'] = True
-            return out
+        if key not in _CACHE:
+            return None
+        _CACHE[key] = _CACHE.pop(key)  # cập nhật LRU
+        return dict(copy.deepcopy(_CACHE[key]), cached=True)
+
+
+def _ask(contents, chain):
+    """Hỏi lần lượt từng model tới khi nhận được một object JSON. -> (object, model, None) hoặc (None, None, lỗi)."""
     api_key = load_api_key()
     if not api_key:
-        return dict(dishes=[], other=[], other_open=[], caption='', caption_en='', description='', model=None,
-                    ms=(time.time() - t0) * 1000, cached=False,
-                    error='Chưa có API key Gemini (đặt GEMINI_API_KEY hoặc file .gemini_key).')
+        return None, None, 'Chưa có API key Gemini (đặt GEMINI_API_KEY hoặc file .gemini_key).'
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_S * 1000))
-    last = ''
-    for m in MODELS + MODELS[:1]:  # hết lượt thì thử lại model đầu sau 3 s (503 thường thoáng qua)
+    t0, last = time.time(), ''
+    for m in chain + chain[:1]:  # hết lượt thì thử lại model đầu sau 3 s (503 thường thoáng qua)
         if last and time.time() - t0 > BUDGET_S:
             break
-        if last and m == MODELS[0]:
+        if last and m == chain[0]:
             time.sleep(3)
         try:
+            # Không gửi temperature/top_p/top_k: Gemini 3.5 Flash-Lite trở đi đã bỏ các tham số này (tài liệu API Gemini).
+            think = {'thinking_config': types.ThinkingConfig(thinking_level=_THINKING[m])} if m in _THINKING else {}
             res = client.models.generate_content(
-                model=m, contents=[pil, PROMPT],
-                # Gemini 3.6 Flash / 3.5 Flash-Lite trở đi bỏ temperature/top_p/top_k (tài liệu API Gemini) -> chỉ
-                # gửi temperature cho model cũ, tránh lỗi 400 làm app rơi về prompt 54 lớp.
+                model=m, contents=contents,
                 config=types.GenerateContentConfig(
-                    response_mime_type='application/json', **({} if m in _NO_SAMPLING else {'temperature': 0.0}),
+                    response_mime_type='application/json', **think,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))
             data = _parse_json(res.text)
             if isinstance(data, list) and data and isinstance(data[0], dict):  # đôi khi Gemini bọc kết quả trong mảng
                 data = data[0]
             if not isinstance(data, dict):
                 raise ValueError('JSON Gemini trả về không phải object')
+            return data, m, None
         except Exception as e:  # thử model tiếp theo
             code = re.search(r'\b(4\d\d|5\d\d)\b', str(e))
             last = f"{m}: {code.group(1) + ' ' if code else ''}{type(e).__name__}"
             print(f'[vifood54_vlm] {last}: {str(e)[:100]}', flush=True)
-            continue
-        dishes, other, other_open = {}, [], []
-        for d in data.get('dishes') or []:
-            raw = str(d.get('name', '') if isinstance(d, dict) else d).strip()
-            cls = _to_class(raw)
-            if cls is None:
-                if raw and raw not in other:
-                    other.append(raw)
-                    other_open.append({'name_vi': raw, 'name_en': ''})
-                continue
-            cnt = _count(d.get('count')) if isinstance(d, dict) else 1
-            if cls in dishes:
-                dishes[cls]['count'] += cnt
-            else:
-                dishes[cls] = {'name': cls, 'count': cnt, 'raw': raw,
-                               'position': str(d.get('position') or '').strip() if isinstance(d, dict) else ''}
-        for o in data.get('other') or []:  # món ngoài 54 lớp: chuỗi (bản cũ) hoặc {name_vi, name_en}
-            vi = (o.get('name_vi') or o.get('name') or '').strip() if isinstance(o, dict) else str(o).strip()
-            en = (o.get('name_en') or '').strip() if isinstance(o, dict) else ''
-            cls = _exact_class(vi) or _exact_class(en)
-            if cls is not None:
-                if cls not in dishes:
-                    dishes[cls] = {'name': cls, 'count': 1, 'raw': vi or en, 'position': ''}
-                continue
-            if vi and vi not in other:
-                other.append(vi)
-                other_open.append({'name_vi': vi, 'name_en': en})
-        out = dict(dishes=list(dishes.values()), other=other, other_open=other_open, caption=str(data.get('caption') or '').strip(),
-                   caption_en=str(data.get('caption_en') or '').strip(),
-                   description=str(data.get('description') or ''),
-                   model=m, ms=(time.time() - t0) * 1000, cached=False, error=None)
-        with _CACHE_LOCK:
-            _ensure_cache_loaded_locked()
-            _CACHE[key] = {f: copy.deepcopy(out[f]) for f in _CACHE_FIELDS}
-            _save_cache_locked()
+    return None, None, f'Gọi Gemini thất bại ({last}; 503 = Google quá tải, 429 = hết quota).'
+
+
+def _open_names(rows):
+    """Mục 'other' Gemini trả -> list (tên Việt, tên Anh); chấp nhận chuỗi (bản cũ) hoặc {name_vi, name_en}."""
+    out = []
+    for o in rows or []:
+        vi = (o.get('name_vi') or o.get('name') or '').strip() if isinstance(o, dict) else str(o).strip()
+        en = (o.get('name_en') or '').strip() if isinstance(o, dict) else ''
+        out.append((vi, en))
+    return out
+
+
+def describe(img_rgb, model=None):
+    """model: tên trong MODELS (mặc định CHOICES[0]); model đó lỗi thì tự sang model khác, 'model' trong kết quả là model
+    đã trả lời. -> dict(dishes=[{'name','count','position','raw'}], other=[str], other_open=[{'name_vi','name_en'}],
+    caption, caption_en, description, model, ms, cached, error)."""
+    t0 = time.time()
+    pil = Image.fromarray(img_rgb).convert('RGB')
+    pil.thumbnail((1280, 1280))
+    key, chain = _hash(pil), _chain(model)
+    out = _cached(f'{key}:{chain[0]}')
+    if out:
         return out
-    return dict(dishes=[], other=[], other_open=[], caption='', caption_en='', description='', model=None, ms=(time.time() - t0) * 1000,
-                cached=False, error=f'Gọi Gemini thất bại ({last}; 503 = Google quá tải, 429 = hết quota).')
+    data, m, error = _ask([pil, PROMPT], chain)
+    if error:  # mất mạng / hết quota: dùng kết quả đã lưu của model khác nếu có
+        return next((c for c in (_cached(f'{key}:{x}') for x in chain[1:]) if c), None) or dict(
+            dishes=[], other=[], other_open=[], caption='', caption_en='', description='', model=None,
+            ms=(time.time() - t0) * 1000, cached=False, error=error)
+    dishes, other, other_open = {}, [], []
+    for d in data.get('dishes') or []:
+        raw = str(d.get('name', '') if isinstance(d, dict) else d).strip()
+        cls = _to_class(raw)
+        if cls is None:
+            if raw and raw not in other:
+                other.append(raw)
+                other_open.append({'name_vi': raw, 'name_en': ''})
+            continue
+        cnt = _count(d.get('count')) if isinstance(d, dict) else 1
+        if cls in dishes:
+            dishes[cls]['count'] += cnt
+        else:
+            dishes[cls] = {'name': cls, 'count': cnt, 'raw': raw,
+                           'position': str(d.get('position') or '').strip() if isinstance(d, dict) else ''}
+    for vi, en in _open_names(data.get('other')):  # món ngoài 54 lớp
+        cls = _exact_class(vi) or _exact_class(en)
+        if cls is not None:
+            if cls not in dishes:
+                dishes[cls] = {'name': cls, 'count': 1, 'raw': vi or en, 'position': ''}
+            continue
+        if vi and vi not in other:
+            other.append(vi)
+            other_open.append({'name_vi': vi, 'name_en': en})
+    out = dict(dishes=list(dishes.values()), other=other, other_open=other_open, caption=str(data.get('caption') or '').strip(),
+               caption_en=str(data.get('caption_en') or '').strip(),
+               description=str(data.get('description') or ''),
+               model=m, ms=(time.time() - t0) * 1000, cached=False, error=None)
+    with _CACHE_LOCK:
+        _ensure_cache_loaded_locked()
+        _CACHE[f'{key}:{m}'] = {f: copy.deepcopy(out[f]) for f in _CACHE_FIELDS}
+        _save_cache_locked()
+    return out
+
+
+def _translate_prompt(text, to, known):
+    names = '\n'.join(f"- {n}{' (' + ', '.join(core.BY_NAME[n]['aliases']) + ')' if core.BY_NAME[n]['aliases'] else ''} = {en}"
+                      for n, en in core.PROMPT_EN.items())
+    places = '; '.join(f'{v} = {e}' for v, e in zip(REGIONS + [SCATTERED], REGIONS_EN + [SCATTERED_EN]))
+    named = '; '.join(f"{o['name_vi']} = {o['name_en']}" for o in known) or 'không có'
+    sample = ('"A small bowl of pickled eggplants is in the bottom right corner, small round light brown fruits."' if to == 'en'
+              else '"Ở góc dưới bên phải có một chén cà pháo, quả tròn nhỏ màu nâu nhạt."')
+    return f"""Dịch đoạn mô tả bữa ăn dưới đây sang {'tiếng Anh' if to == 'en' else 'tiếng Việt'}. Chỉ dịch, không thêm, bớt hay sửa món.
+Danh mục 54 món (tên Việt = tên Anh), dùng ĐÚNG tên trong danh mục khi gọi món:
+{names}
+Món ngoài danh mục đã có tên: {named}. Món ngoài danh mục khác: tự đặt tên ngắn, tên Anh tả đúng thứ nhìn thấy
+(ví dụ cà pháo = pickled eggplants), không gán sang món trong danh mục.
+Vị trí: {places}.
+Mỗi món một câu, giữ thứ tự, số lượng, vị trí, màu sắc. Câu mẫu: {sample}
+Khi tả thành phần, không dùng tên món trong danh mục (tôm trong canh viết "prawns", không viết "shrimp").
+
+Đoạn cần dịch:
+{text}
+
+Trả về JSON thuần: {{"text": "bản dịch", "other": [{{"name_vi": "...", "name_en": "..."}}]}}
+"other" gồm MỌI món trong đoạn không thuộc danh mục, không gồm thành phần của món."""
+
+
+def translate(text, to, known=()):
+    """Dịch câu người dùng vừa sửa sang ngôn ngữ kia (chỉ gửi chữ, không gửi ảnh). to: 'en' | 'vi'; known: món ngoài 54 lớp
+    đã có tên hai thứ tiếng. -> dict(text, other_open=[{'name_vi','name_en'}], error)."""
+    key = (text, to)
+    if key in _TR_CACHE:
+        return copy.deepcopy(_TR_CACHE[key])
+    data, _, error = _ask([_translate_prompt(text, to, [o for o in known if o.get('name_vi') and o.get('name_en')])],
+                          _chain(TRANSLATOR))
+    done = ' '.join(str((data or {}).get('text') or '').split())
+    if not error and (not done or (to == 'en') != core.is_english_text(done)):
+        error = 'Gemini trả bản dịch không dùng được.'
+    if error:
+        return dict(text='', other_open=[], error=error)
+    out = dict(text=done, error=None, other_open=[
+        {'name_vi': vi, 'name_en': en} for vi, en in _open_names(data.get('other'))
+        if vi and en and not _exact_class(vi) and not _exact_class(en)])
+    _TR_CACHE[key] = copy.deepcopy(out)
+    return out
 
 
 # ───────────────────────────── caption -> prompt grounding ─────────────────────────────

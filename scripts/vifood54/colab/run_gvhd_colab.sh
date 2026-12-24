@@ -189,7 +189,7 @@ PY
     echo "XONG b1 -> $RES/dets/B1_EN_lr16k.json, checkpoint best + log ở $RES/b1_lr16k; chạy lại 'ci' để cập nhật bảng" ;;
   app)     # demo đầy đủ trên Colab: cần setup NEED_SIGLIP=1; khóa Gemini đặt ở biến môi trường, không ghi ra file
     # gradio 6 kéo huggingface_hub 2.x -> transformers 4.57.1 (cần hub < 1.0) không import được; app viết cho gradio 5
-    pip install -q "gradio>=5,<6" google-genai "huggingface_hub==0.36.1"
+    pip install -q "gradio>=5,<6" "google-genai>=1.51" "huggingface_hub==0.36.1"
     python -c "import transformers, gradio, huggingface_hub as h; print('gradio', gradio.__version__, '| hub', h.__version__)"
     mkdir -p $W/vifood54_b1_od_en_lr $W/vifood54_ov_goc_od_en_lr
     cp -n "$RES"/b1_lr16k/best_coco_bbox_mAP_iter_14000.pth $W/vifood54_b1_od_en_lr/ 2>/dev/null || true

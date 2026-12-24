@@ -33,6 +33,7 @@ from PIL import Image, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'llmdet_vietnamese_food'))
+VLM = 'gemini-3.5-flash-lite'  # giữ đúng model của số liệu trong báo cáo, không theo mặc định của demo
 
 
 def parse_args() -> argparse.Namespace:
@@ -93,7 +94,7 @@ def main() -> None:
         gt_names = {id2name[a['category_id']] for a in gt.imgToAnns[im['id']]}
         v = cache.get(im['file_name'])
         if v is None and not args.no_vlm_call:
-            r = vlm_mod.describe(img)
+            r = vlm_mod.describe(img, VLM)
             v = {'file_name': im['file_name'], 'dishes': [d['name'] for d in r['dishes']], 'other': r['other'],
                  'model': r['model'], 'error': r['error']}
             with open(args.vlm_cache, 'a', encoding='utf-8') as f:
@@ -122,7 +123,7 @@ def main() -> None:
     img_ids = [im['id'] for im in images]
     prec, rec = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
     L = ['# Đánh giá end-to-end: prompt do VLM chọn so với prompt đủ 54 tên (test ViFood-54)', '',
-         f'- Detector: {model}; {len(images)} ảnh; VLM: {vlm_mod.MODELS[0]} (kết quả lưu ở `{os.path.relpath(args.vlm_cache, ROOT)}`)',
+         f'- Detector: {model}; {len(images)} ảnh; VLM: {VLM} (kết quả lưu ở `{os.path.relpath(args.vlm_cache, ROOT)}`)',
          f'- Ảnh VLM lỗi hoặc không nêu món nào (dùng 54 tên): {n_fallback}', '',
          '## A. VLM liệt kê món (theo cặp ảnh–lớp)', '',
          '| Precision | Recall | F1 | đúng | thừa | sót |', '|---|---|---|---|---|---|',

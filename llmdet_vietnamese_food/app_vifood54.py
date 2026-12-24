@@ -5,7 +5,8 @@ app_vifood54.py
 Demo ViFood-54: Grounding DINO Swin-T fine-tune trên 54 món Việt.
 
   Nhận diện  Gemini liệt kê món và viết caption hình thái, detector khoanh hộp cho từng tên món, tính dinh dưỡng
-             (caption sửa được, khoanh lại không gọi Gemini; tắt Gemini trong Tùy chọn thì chỉ dùng detector 54 lớp)
+             (caption có bản Việt và Anh, nút VI/EN để đổi; sửa bản nào thì Gemini dịch sang bản kia rồi khoanh lại, không gửi lại ảnh;
+             chọn hoặc tắt Gemini trong Tùy chọn, tắt thì chỉ dùng detector 54 lớp)
   Tìm món    Tìm theo câu tiếng Việt / tiếng Anh ("tô phở ở bên trái và chén nước chấm có ớt")
   Món mới    8 món không có hộp người vẽ: tên detector tự gọi và tên sau khi SigLIP chấm lại
   54 món     Tra cứu món và dinh dưỡng
@@ -287,6 +288,12 @@ ALLERGEN = {'giáp xác (tôm, cua)': 'tôm cua', 'cá / nước mắm': 'cá, n
             'nhuyễn thể (mực, ngao, sò, ốc, hàu)': 'mực, ốc, hàu'}
 
 
+def scene(cls=''):
+    """Thẻ mở của một màn hình. Dấu thời gian để Gradio luôn vẽ lại: HTML trùng hệt lần trước thì trình duyệt không nhận
+    được tín hiệu đã xong và cứ quay mãi."""
+    return f"<div class='sc{cls}' data-t='{time.time_ns()}'>"
+
+
 def start_view():
     return (f"<div class='sc start'><div class='l'><h1 class='hi'>Mâm này<br>có gì?</h1>"
             f"<div class='cirs'>{circles([(p, ', '.join(c)) for p, c in EXAMPLES])}</div></div><div class='pan'>{drop_plate()}</div></div>")
@@ -302,9 +309,11 @@ def loading_view(image, word):
 def caption_box(st):
     meta = ' · '.join(st['meta'])
     return (f"<button class='ib edit' data-act='edit' title='Sửa câu mô tả' aria-label='Sửa câu mô tả'>{IC_EDIT}</button>"
-            f"<div class='cap'><textarea aria-label='Câu mô tả'>{esc(st['caption'])}</textarea><div>"
+            f"<div class='cap'><textarea data-l='vi' aria-label='Câu tiếng Việt' spellcheck='false'>{esc(st['caption_vi'])}</textarea>"
+            f"<textarea data-l='en' aria-label='Câu tiếng Anh' spellcheck='false'>{esc(st['caption'])}</textarea><div>"
             f"<button class='ib' data-act='close' title='Đóng' aria-label='Đóng'>{IC_X}</button>"
             f"<button class='ib' data-act='undo' title='Khôi phục' aria-label='Khôi phục'>{IC_UNDO}</button>"
+            f"<button class='ve' data-act='lang' title='Đổi tiếng Việt / tiếng Anh' aria-label='Đổi tiếng Việt / tiếng Anh'><i>VI</i><i>EN</i></button>"
             f"<small>{esc(meta)}</small><button class='btn' data-act='recap'>Khoanh lại</button></div></div>")
 
 
@@ -339,15 +348,15 @@ def nutrition_view(items, cmap, shape):
 def result_view(st):
     items, image = st['items'], st['image']
     cmap = colors_for(i['name'] for i in items)
-    return (f"<div class='sc'><div class='pan'>{photo(image, items, cmap)}{caption_box(st)}</div>"
+    return (f"{scene()}<div class='pan'>{photo(image, items, cmap)}{caption_box(st)}</div>"
             f"{nutrition_view(items, cmap, image.shape)}{AGAIN}</div>")
 
 
 def ground_view(image=None, items=(), cmap=None, label=lambda i: i['name']):
     side = f"<div class='col'>{circles([(p, n) for p, n, _ in GROUND_EXAMPLES])}</div>"
     if image is None:
-        return f"<div class='sc'><div class='pan'>{drop_plate()}</div>{side}</div>"
-    return (f"<div class='sc'><div class='pan'>{photo(image, items, cmap, label)}</div>"
+        return f"{scene()}<div class='pan'>{drop_plate()}</div>{side}</div>"
+    return (f"{scene()}<div class='pan'>{photo(image, items, cmap, label)}</div>"
             f"{side}{AGAIN}</div>")
 
 
@@ -369,7 +378,7 @@ def ov_view(image=None, det=(), sig=()):
     else:
         cmap = colors_for([i['name'] for i in det] + [i['name'] for i in sig])
         left, right = photo(image, det, cmap), photo(image, sig, cmap)
-    return (f"<div class='sc ov'><div class='cirs'>{circles(OV_EXAMPLES, True)}</div><div class='r'>"
+    return (f"{scene(' ov')}<div class='cirs'>{circles(OV_EXAMPLES, True)}</div><div class='r'>"
             f"<div class='pan'><span class='lb'>Detector</span>{left}</div><div class='pan'><span class='lb'>SigLIP</span>{right}</div>"
             f"<div class='bars'><h2 class='hi' title='AP trên 175 hộp món mới của tập test'>AP món mới</h2>{bars}</div></div>"
             f"{AGAIN if image is not None else ''}</div>")
@@ -583,23 +592,26 @@ def _name_catch_all(vlm):
 
 
 def _state(image, items, vlm, caption, model_name, det_ms):
-    """Mọi thứ màn hình kết quả cần; 'meta' là dòng nhỏ trong khung sửa câu."""
+    """Mọi thứ màn hình kết quả cần. caption: câu thật sự đưa vào detector (ô EN); caption_vi: cùng nội dung bằng tiếng
+    Việt; opens: món ngoài 54 lớp đang tìm; meta: dòng nhỏ trong khung sửa câu."""
     if vlm.get('offline'):
         src = 'không dùng Gemini'
     elif vlm.get('error'):
         src = 'Gemini lỗi, dùng 54 món'
     else:
-        src = 'Gemini (đã lưu)' if vlm.get('cached') else f"Gemini {fmt_ms(vlm.get('ms', 0))}"
+        src = f"Gemini {vlm_mod.MODELS.get(vlm.get('model'), '')} {'(đã lưu)' if vlm.get('cached') else fmt_ms(vlm.get('ms', 0))}"
     return dict(image=image, items=sorted(items, key=lambda i: -i['score']), vlm=vlm, caption=caption,
+                caption_vi='' if vlm.get('offline') or vlm.get('error') else vlm.get('caption') or '',
+                opens=vlm.get('other_open') or [],
                 meta=[short_model(model_name), src, fmt_ms(det_ms)])
 
 
-def name_dishes(image, offline=False):
-    """Bước 1: Gemini liệt kê món và viết caption. offline=True thì không gửi ảnh ra ngoài."""
-    if offline:
+def name_dishes(image, gemini):
+    """Bước 1: Gemini liệt kê món và viết caption. gemini: tên model; để trống thì không gửi ảnh ra ngoài."""
+    if not gemini:
         return dict(dishes=[], other=[], other_open=[], caption='', caption_en='', description='',
                     model='—', ms=0, cached=False, error=None, offline=True)
-    return vlm_mod.describe(image)
+    return vlm_mod.describe(image, gemini)
 
 
 def locate(image, vlm, thr, model_name):
@@ -623,28 +635,80 @@ def locate(image, vlm, thr, model_name):
     return _state(image, items, vlm, caption, model_name, (time.time() - t0) * 1000)
 
 
-def run_detect(image, thr, model_name, offline=False):
+def run_detect(image, thr, model_name, gemini=vlm_mod.CHOICES[0]):
     """Cả hai bước, không có màn chờ. -> dict trạng thái cho result_view()."""
     _need_image(image)
     _check_model(model_name, core.MODELS)
     image = _prep_image(image)
-    return locate(image, name_dishes(image, offline), _clamp_thr(thr), model_name)
+    return locate(image, name_dishes(image, gemini), _clamp_thr(thr), model_name)
 
 
-def run_recaption(caption, thr, model_name, st):
-    """Khoanh lại theo câu người dùng sửa, không gọi lại Gemini và không ép thêm lại món người dùng đã xóa."""
+_OPEN_HEAD_RE = re.compile(r'\b(?:bowl|plate|dish|serving|cup|pot|tray|basket|piece)s?\s+of\s+(.+?)'
+                           r'(?=\s+(?:is|are)\b|[,.;!?]|$)', re.IGNORECASE)
+_LABEL_RE = re.compile(r'\s*\(([^()]+)\)')
+
+
+def _open_from_caption(caption: str, known: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
+    """Món ngoài 54 lớp theo đúng caption người dùng sửa: 'A small bowl of pickled eggplants (cà pháo) is ...'.
+    Tên trong ngoặc là nhãn hiển thị, được bỏ ra trước khi đưa caption vào detector. Món Gemini gọi tên mà người dùng đã
+    xóa khỏi caption thì không tìm nữa. -> (caption sạch, danh sách món cần tìm)."""
+    clean = _LABEL_RE.sub('', caption)
+    sents = re.split(r'(?<=[.!?])\s+', clean)
+    kept = [o for o in known if max(_open_score(o, s, 'name_en') for s in sents) > 0.6]
+    added: list[dict[str, str]] = []
+    for m in _OPEN_HEAD_RE.finditer(caption):
+        label, name = _LABEL_RE.search(m.group(1)), _LABEL_RE.sub('', m.group(1)).strip()
+        if not name or core.parse_sentence_en(name):  # món trong 54 lớp: ground() đã lo
+            continue
+        new = {'name_vi': label.group(1).strip() if label else name, 'name_en': name}
+        if not any(_open_score(o, name, 'name_en') > 0.6 or _open_score(new, o['name_en'], 'name_en') == 1 for o in kept):
+            added.append(new)
+    return clean, added + kept
+
+
+def pair_captions(text, lang, st, gemini):
+    """Câu người dùng vừa sửa ở ô `lang` -> (câu tiếng Việt, câu tiếng Anh, món ngoài 54 lớp cần tìm, lỗi Gemini).
+    Gemini chỉ dịch chữ sang ô còn lại. Tắt hoặc lỗi Gemini: sửa ô Anh vẫn dùng nguyên câu, sửa ô Việt chỉ còn tên các món
+    đã biết; ô không dịch được thì để trống, không giữ bản cũ đã lệch nội dung."""
+    known = [o for o in st['vlm'].get('other_open') or [] if o.get('name_en')]
+    if text == st['caption_vi' if lang == 'vi' else 'caption']:  # không sửa gì, chỉ khoanh lại với mô hình / ngưỡng khác
+        return st['caption_vi'], st['caption'], st['opens'], None
+    if lang == 'en':
+        en, opens = _open_from_caption(text, known)
+        tr = vlm_mod.translate(en, 'vi', opens) if gemini else dict(text='', other_open=[], error=None)
+        return tr['text'], en, tr['other_open'] or opens, tr['error']
+    tr = vlm_mod.translate(text, 'en', known) if gemini else dict(text='', other_open=[], error=None)
+    if tr['text']:
+        return text, tr['text'], tr['other_open'], None
+    names = dict.fromkeys(core.PROMPT_EN[h['name']] for h in core.parse_sentence(text))
+    low = text.lower()
+    return text, ' '.join(f'{n}.' for n in names), [o for o in known if o['name_vi'].lower() in low], tr['error']
+
+
+def run_recaption(text, lang, thr, model_name, st, gemini=vlm_mod.CHOICES[0]):
+    """Khoanh lại theo câu người dùng sửa (lang: 'vi' | 'en'); không gửi lại ảnh, không ép thêm món người dùng đã xóa.
+    -> (trạng thái mới, lỗi Gemini hoặc None)."""
     _need_image(st and st.get('image'))
     _check_model(model_name, core.MODELS)
-    caption, thr, image = _clean_text(caption), _clamp_thr(thr), st['image']
-    if not caption:
+    text, thr, image = _clean_text(text), _clamp_thr(thr), st['image']
+    if not text:
         raise gr.Error('Câu cần có tên món.', title='Câu trống')
-    vlm = dict(st['vlm'], error=None, offline=False)
+    vi, en, opens, error = pair_captions(text, lang, st, gemini)
+    if not en and not opens:
+        raise gr.Error('Câu chưa có tên món đã biết.', title='Không nhận ra món')
+    known = st['vlm'].get('other_open') or []
+    vlm = dict(st['vlm'], error=None, offline=False, caption=vi, other_open=opens + [o for o in known if o not in opens])
     _ensure_loaded(model_name)
     t0 = time.time()
     # Không truyền vlm['dishes'] để người dùng có thể xóa món sai hoặc đổi số lượng tự do trong caption
-    caption, _, items, _ = _ground_caption(image, caption, (), thr, model_name, only_listed=False, cap_counts=False, top1_thr=thr)
-    items = _add_open(image, items, vlm, thr, model_name)
-    return _state(image, items, vlm, caption, model_name, (time.time() - t0) * 1000)
+    caption, items = en, []
+    if en:
+        caption, _, items, _ = _ground_caption(image, en, (), thr, model_name, only_listed=False, cap_counts=False, top1_thr=thr)
+    items = _add_open(image, items, dict(vlm, other_open=opens), thr, model_name)
+    new = _state(image, items, vlm, caption or en, model_name, (time.time() - t0) * 1000)
+    new['opens'] = opens  # vlm['other_open'] nhớ cả món đã bị xóa khỏi câu để giữ tên hai thứ tiếng khi thêm lại
+    new['meta'][1] = 'theo câu đã sửa' if st['vlm'].get('error') or st['vlm'].get('offline') else st['meta'][1]
+    return new, error
 
 
 # ───────────────────────────── xử lý: Tìm món, Món mới ─────────────────────────────
@@ -693,14 +757,14 @@ def _quiet(e):
     return gr.Error('Có lỗi khi xử lý, thử lại.')
 
 
-def on_detect(image, thr, model_name, use_vlm):
+def on_detect(image, thr, model_name, gemini):
     """-> (màn hình, bước đang chạy, trạng thái, ô ảnh). Ô ảnh luôn được xóa để nhận ảnh kế tiếp."""
     _need_image(image)
     image = _prep_image(image)
-    yield loading_view(image, 'Gọi tên' if use_vlm else 'Khoanh món'), '', None, None
+    yield loading_view(image, 'Gọi tên' if gemini else 'Khoanh món'), '', None, None
     try:
         _check_model(model_name, core.MODELS)
-        vlm = name_dishes(image, not use_vlm)
+        vlm = name_dishes(image, gemini)
         yield gr.skip(), 'Khoanh món', gr.skip(), gr.skip()
         st = locate(image, vlm, _clamp_thr(thr), model_name)
     except Exception as e:
@@ -712,12 +776,17 @@ def on_detect(image, thr, model_name, use_vlm):
     yield result_view(st), '', st, None
 
 
-def on_detect_pick(i, thr, model_name, use_vlm):
-    yield from on_detect(_load(_nth(EXAMPLES, i)[0]), thr, model_name, use_vlm)
+def on_detect_pick(i, thr, model_name, gemini):
+    yield from on_detect(_load(_nth(EXAMPLES, i)[0]), thr, model_name, gemini)
 
 
-def on_recaption(caption, thr, model_name, st):
-    st = run_recaption(caption, thr, model_name, st)
+def on_recaption(value, thr, model_name, gemini, st):
+    """value: 'vi' hoặc 'en' + dấu hai chấm + câu đã sửa (do ui/app.js gửi)."""
+    lang, _, text = str(value or '').partition(':')
+    st, error = run_recaption(text, 'vi' if lang == 'vi' else 'en', thr, model_name, st, gemini)
+    if error:
+        print(f'[app_vifood54] {error}', flush=True)
+        gr.Warning('Gemini không trả lời, chưa dịch được câu.', duration=5)
     return result_view(st), st
 
 
@@ -814,7 +883,8 @@ with gr.Blocks(head=HEAD, title='ViFood-54', theme=THEME, analytics_enabled=Fals
     with gr.Column(elem_id='opts'):
         with gr.Column(elem_id='o1'):
             d_model, d_thr = _options(core.MODELS, DEFAULT_MODEL, 0.3)
-            d_vlm = gr.Checkbox(value=True, label='Dùng Gemini', interactive=True)
+            d_vlm = gr.Dropdown([(vlm_mod.MODELS[m], m) for m in vlm_mod.CHOICES] + [('Tắt', '')], value=vlm_mod.CHOICES[0],
+                                label='Gemini', interactive=True)
         with gr.Column(elem_id='o2'):
             g_model, g_thr = _options(core.MODELS, DEFAULT_MODEL, 0.35)
         with gr.Column(elem_id='o3'):
@@ -833,8 +903,8 @@ with gr.Blocks(head=HEAD, title='ViFood-54', theme=THEME, analytics_enabled=Fals
     d_out, d_opt = [d_view, d_phase, d_state, d_img], [d_thr, d_model, d_vlm]
     e1 = d_img.upload(on_detect, [d_img, *d_opt], d_out, **quiet)
     e2 = b_pick1.click(on_detect_pick, [msg, *d_opt], d_out, js=_JS1, **quiet)
-    b_recap.click(on_recaption, [msg, d_thr, d_model, d_state], [d_view, d_state], js=_JS1, **quiet)
-    b_new1.click(lambda: (start_view(), '', None, None), None, d_out, cancels=[e1, e2], queue=False, **quiet)
+    e3 = b_recap.click(on_recaption, [msg, d_thr, d_model, d_vlm, d_state], [d_view, d_state], js=_JS1, **quiet)
+    b_new1.click(lambda: (start_view(), '', None, None), None, d_out, cancels=[e1, e2, e3], queue=False, **quiet)
 
     g_img.upload(on_ground_image, g_img, [g_view, g_state, g_img], **quiet)
     b_pick2.click(on_ground_pick, [msg, g_thr, g_model], [g_band, g_view, g_state], js=_JS1, **quiet)

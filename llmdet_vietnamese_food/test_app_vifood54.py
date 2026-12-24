@@ -159,11 +159,12 @@ def test_describe_promotes_exact_other_and_persists_disk_cache(tmp_path, monkeyp
     monkeypatch.setattr(vlm_mod, 'CACHE_PATH', str(cache_file))
     vlm_mod.clear_cache(disk=True)
 
-    calls = {'n': 0}
+    calls, asked = {'n': 0}, []
 
     class _FakeModels:
         def generate_content(self, **kwargs):
             calls['n'] += 1
+            asked.append((kwargs['model'], kwargs['config'].get('thinking_config')))
             payload = {
                 'dishes': [{'name': 'phở', 'count': '2 tô', 'position': 'chính giữa'}],
                 'other': [
@@ -184,6 +185,7 @@ def test_describe_promotes_exact_other_and_persists_disk_cache(tmp_path, monkeyp
     fake_types.HttpOptions = lambda **kw: kw
     fake_types.GenerateContentConfig = lambda **kw: kw
     fake_types.AutomaticFunctionCallingConfig = lambda **kw: kw
+    fake_types.ThinkingConfig = lambda **kw: kw
     fake_genai = types.ModuleType('google.genai')
     fake_genai.Client = _FakeClient
     fake_genai.types = fake_types
@@ -213,6 +215,14 @@ def test_describe_promotes_exact_other_and_persists_disk_cache(tmp_path, monkeyp
     assert calls['n'] == 1
     assert r2['cached'] is True
     assert {d['name'] for d in r2['dishes']} == {'phở', 'bánh tráng'}
+
+    # Mặc định là Helium ở mức suy luận LOW; đổi model thì hỏi lại, không lấy kết quả của model khác
+    assert asked == [('gemini-helium', {'thinking_level': 'LOW'})] and r1['model'] == 'gemini-helium'
+    r3 = vlm_mod.describe(img, 'gemini-3.5-flash-lite')
+    assert calls['n'] == 2 and r3['cached'] is False and asked[-1] == ('gemini-3.5-flash-lite', None)
+    # Mất kết nối: model chưa có kết quả thì dùng kết quả đã lưu của model khác
+    monkeypatch.setattr(vlm_mod, 'load_api_key', lambda: None)
+    assert vlm_mod.describe(img, 'gemini-3.6-flash')['cached'] is True
     vlm_mod.clear_cache(disk=True)
 
 
@@ -344,12 +354,12 @@ def test_detect_flow(monkeypatch):
     monkeypatch.setattr(vlm_mod, 'prepare_caption_en', lambda c, d=(): (c, []))
 
     # Tắt Gemini: không được gọi describe
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: pytest.fail('đã tắt Gemini mà vẫn gọi'))
-    st = app.run_detect(img, 0.3, m_b3b, offline=True)
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im, m=None: pytest.fail('đã tắt Gemini mà vẫn gọi'))
+    st = app.run_detect(img, 0.3, m_b3b, '')
     assert [i['name'] for i in st['items']] == ['phở'] and st['caption'] == '' and 'không dùng Gemini' in st['meta']
 
     # Có Gemini; tên món mới và caption chứa <script> phải được thoát
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm())
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im, m=None: _vlm())
     monkeypatch.setattr(core, 'detect_open', lambda *a, **kw: [{'name': XSS, 'box': [160, 10, 300, 200], 'score': 0.6, 'open': True}])
     st = app.run_detect(img, 0.3, m_b3b)
     page = app.result_view(st)
@@ -364,32 +374,82 @@ def test_detect_flow(monkeypatch):
     assert app.run_detect(img, 0.3, m_b1)['caption'] == 'pho noodle soup.'
 
     # Gemini lỗi: dùng prompt đủ 54 tên, vẫn có kết quả
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm(error=f'429 {XSS}'))
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im, m=None: _vlm(error=f'429 {XSS}'))
     st = app.run_detect(img, 0.3, m_b3b)
     assert [i['name'] for i in st['items']] == ['phở'] and '<script>' not in app.result_view(st)
 
-    # Khoanh lại theo câu sửa, không gọi Gemini
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: pytest.fail('khoanh lại không được gọi Gemini'))
-    st2 = app.run_recaption('A bowl of pho noodle soup is here.', 0.3, m_b3b, st)
+    # Khoanh lại theo câu sửa: không gửi lại ảnh, Gemini chỉ dịch sang ô còn lại
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im, m=None: pytest.fail('khoanh lại không được gửi lại ảnh'))
+    monkeypatch.setattr(vlm_mod, 'translate', lambda t, to, known=(): dict(text='Có một tô phở.', other_open=[], error=None))
+    st2, err = app.run_recaption('A bowl of pho noodle soup is here.', 'en', 0.3, m_b3b, st)
     assert st2['caption'] == 'A bowl of pho noodle soup is here.' and len(st2['items']) == 1
+    assert st2['caption_vi'] == 'Có một tô phở.' and err is None
+    page = app.result_view(st2)
+    assert "data-l='vi'" in page and "data-l='en'" in page and page.index('Có một tô phở.') < page.index('A bowl of pho')
     with pytest.raises(gr.Error):
-        app.run_recaption('   ', 0.3, m_b3b, st)
+        app.run_recaption('   ', 'vi', 0.3, m_b3b, st)
 
     # Không có món nào
     assert 'Không thấy món' in app.result_view(dict(st, items=[]))
 
 
+def test_open_dish_from_edited_caption():
+    known = [{'name_vi': 'trứng cút kho', 'name_en': 'braised quail eggs'}]
+    egg = 'A small bowl of braised quail eggs is in the bottom right corner, small brown quail eggs.'
+    new = 'A small bowl of pickled eggplants (cà pháo) is in the bottom right corner, small round eggplants.'
+    base = 'A plate of boiled vegetables is on the left.'
+    ca = {'name_vi': 'cà pháo', 'name_en': 'pickled eggplants'}
+    clean, opens = app._open_from_caption(f'{base} {egg} {new}', known)
+    assert opens == [ca] + known and '(' not in clean and core.is_english(clean)
+    assert app._open_from_caption(f'{base} {new}', known)[1] == [ca]  # xóa câu trứng cút thì không tìm trứng cút nữa
+    assert app._open_from_caption(clean, known + [ca])[1] == known + [ca]  # sửa lần sau vẫn giữ nhãn tiếng Việt
+    assert app._open_from_caption(base, [])[1] == []
+
+
+def test_pair_captions(monkeypatch):
+    egg = {'name_vi': 'trứng cút kho', 'name_en': 'braised quail eggs'}
+    ca = {'name_vi': 'cà pháo', 'name_en': 'pickled eggplants'}
+    st = dict(vlm={'other_open': [egg, ca]}, caption='A bowl of pho noodle soup is here.', caption_vi='Có một tô phở.', opens=[egg])
+    sent = []
+
+    def _tr(text, to, known=()):
+        sent.append((text, to))
+        return dict(text='A small bowl of pickled eggplants is here.' if to == 'en' else 'Có một chén cà pháo.', other_open=[ca], error=None)
+    monkeypatch.setattr(vlm_mod, 'translate', _tr)
+    # Không sửa gì: không gọi Gemini, không tìm lại món đã bị xóa khỏi câu
+    assert app.pair_captions(st['caption_vi'], 'vi', st, 'x') == (st['caption_vi'], st['caption'], [egg], None) and not sent
+    # Sửa ô nào thì dịch sang ô kia
+    assert app.pair_captions('Một chén cà pháo.', 'vi', st, 'x') == ('Một chén cà pháo.', 'A small bowl of pickled eggplants is here.', [ca], None)
+    assert app.pair_captions('A bowl of pickled eggplants is here.', 'en', st, 'x')[0] == 'Có một chén cà pháo.'
+    assert [to for _, to in sent] == ['en', 'vi']
+    # Tắt Gemini hoặc Gemini lỗi: vẫn khoanh được các món đã biết tên
+    names = ('Tô phở và chén cà pháo.', 'pho noodle soup.', [ca])
+    assert app.pair_captions(names[0], 'vi', st, '') == (*names, None) and len(sent) == 2
+    monkeypatch.setattr(vlm_mod, 'translate', lambda *a: dict(text='', other_open=[], error='503'))
+    assert app.pair_captions(names[0], 'vi', st, 'x') == (*names, '503')
+
+
+def test_translate_checks_language_and_filters_classes(monkeypatch):
+    vlm_mod.clear_cache()
+    rows = [{'name_vi': 'cà pháo', 'name_en': 'pickled eggplants'}, {'name_vi': 'phở', 'name_en': 'pho noodle soup'}, 'món lạ']
+    monkeypatch.setattr(vlm_mod, '_ask', lambda c, chain: ({'text': 'A bowl of pho noodle soup.', 'other': rows}, chain[0], None))
+    r = vlm_mod.translate('Một tô phở.', 'en')
+    assert r['error'] is None and r['other_open'] == rows[:1]
+    assert vlm_mod.translate('A bowl.', 'vi')['error']  # đòi tiếng Việt mà nhận tiếng Anh
+    vlm_mod.clear_cache()
+
+
 def test_detect_events(monkeypatch):
     _mock_core(monkeypatch)
     monkeypatch.setattr(vlm_mod, 'prepare_caption_en', lambda c, d=(): (c, []))
-    monkeypatch.setattr(vlm_mod, 'describe', lambda im: _vlm(other=[], other_open=[]))
-    steps = list(app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), True))
+    monkeypatch.setattr(vlm_mod, 'describe', lambda im, m=None: _vlm(other=[], other_open=[]))
+    steps = list(app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), 'gemini-helium'))
     assert "class='scan'" in steps[0][0] and steps[1][1] == 'Khoanh món' and "class='ds'" in steps[-1][0]
     assert all(s[3] is None or s[3] == gr.skip() for s in steps)  # ô ảnh được xóa để nhận ảnh kế tiếp
 
     # Lỗi giữa chừng: quay về màn bắt đầu rồi mới báo lỗi, không lộ chi tiết
     monkeypatch.setattr(core, 'ground', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('CUDA bí mật')))
-    gen, last = app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), True), None
+    gen, last = app.on_detect(_rgb(), 0.3, _model('B3b-EN-lr'), 'gemini-helium'), None
     with pytest.raises(gr.Error) as e:
         for last in gen:
             pass
