@@ -279,7 +279,7 @@ AGAIN = f"<button class='btn again' data-act='again'>{IC_IMAGE}Ảnh khác</butt
 # Góp ý GVHD: nêu giới hạn của phần dinh dưỡng và dị ứng ở mọi kết quả dinh dưỡng (bấm dòng cảnh báo để xem đủ)
 LIMITS_TEXT = (
     'Dinh dưỡng chỉ mang tính minh họa: kcal và đa lượng lấy từ khẩu phần điển hình của món, '
-    'khẩu phần suy từ diện tích box (không cân, không biết công thức thật, dầu mỡ, nước dùng). '
+    'khẩu phần suy từ số miếng hoặc diện tích box (không cân, không biết công thức thật, dầu mỡ, nước dùng). '
     'Cảnh báo dị ứng dựa trên thành phần thường gặp, có thể thiếu hoặc thừa. Không dùng cho chẩn đoán, '
     'chế độ ăn điều trị hay người có dị ứng nặng: hãy hỏi người bán / xem thành phần thực tế và tham khảo chuyên gia dinh dưỡng.'
 )
@@ -309,35 +309,40 @@ def loading_view(image, word):
 def caption_box(st):
     meta = ' · '.join(st['meta'])
     return (f"<button class='ib edit' data-act='edit' title='Sửa câu mô tả' aria-label='Sửa câu mô tả'>{IC_EDIT}</button>"
-            f"<div class='cap'><textarea data-l='vi' aria-label='Câu tiếng Việt' spellcheck='false'>{esc(st['caption_vi'])}</textarea>"
-            f"<textarea data-l='en' aria-label='Câu tiếng Anh' spellcheck='false'>{esc(st['caption'])}</textarea><div>"
+            f"<div class='cap'><textarea data-l='vi' aria-label='Câu tiếng Việt' spellcheck='false'>{esc(shown_caption(st, 'vi'))}</textarea>"
+            f"<textarea data-l='en' aria-label='Câu tiếng Anh' spellcheck='false'>{esc(shown_caption(st, 'en'))}</textarea><div>"
             f"<button class='ib' data-act='close' title='Đóng' aria-label='Đóng'>{IC_X}</button>"
             f"<button class='ib' data-act='undo' title='Khôi phục' aria-label='Khôi phục'>{IC_UNDO}</button>"
             f"<button class='ve' data-act='lang' title='Đổi tiếng Việt / tiếng Anh' aria-label='Đổi tiếng Việt / tiếng Anh'><i>VI</i><i>EN</i></button>"
             f"<small>{esc(meta)}</small><button class='btn' data-act='recap'>Khoanh lại</button></div></div>")
 
 
-def nutrition_view(items, cmap, shape):
-    """Đĩa kcal + đa lượng + danh sách món. Món ngoài 54 lớp hiện nhãn 'mới', không cộng vào tổng."""
+def nutrition_view(items, cmap, shape, captions=()):
+    """Đĩa kcal + đa lượng + danh sách món. Món ngoài 54 lớp hiện nhãn 'mới', không cộng vào tổng và được nêu tên ở dòng cuối."""
     if not items:
         return "<div class='side mid'><span class='hi none'>Không thấy món</span></div>"
-    portions = [NUTRITION.portion(i['name'], i['box'], shape) for i in items if not i.get('open')]
+    portions = [p for p in NUTRITION.portions(items, shape, captions) if p]
     s = NUTRITION.summarize(portions)
     macro = (('Đạm', 'protein', RAU), ('Tinh bột', 'carbs', NGHE), ('Béo', 'fat', OT))
-    total = fmt_int(s['kcal'])
+    kcal = {n: round(sum(p['kcal'] for p in portions if p['name'] == n)) for n in cmap}  # tổng = cộng đúng các dòng đang hiện
+    total = fmt_int(sum(kcal.values())) if portions else '–'
     disc = plate(f"<span class='hi n{' xl' if len(total) > 4 else ''}'>{total}</span><span class='u'>kcal</span>",
                  arcs=[(s['pct'][k], c) for _, k, c in macro] if portions else None)
     mc = ''.join(f"<div style='--c:{c}' title='{num(s[k + '_g'], 1)} g · {s['pct'][k]}% năng lượng'><i></i>{n}"
-                 f"<b>{fmt_int(s[k + '_g'])}<small>g</small></b></div>" for n, k, c in macro)
+                 f"<b>{fmt_int(s[k + '_g']) if portions else '–'}<small>g</small></b></div>" for n, k, c in macro)
     rows = []
     for name, (d, c, _) in cmap.items():
         mine = [i for i in items if i['name'] == name]
         qs = [p for p in portions if p['name'] == name]
-        cnt = f'<small>×{len(mine)}</small>' if len(mine) > 1 else ''
-        tip = ', '.join(dict.fromkeys(q['portion_label'] for q in qs)) or 'Món ngoài 54 lớp, chưa có dữ liệu dinh dưỡng'
-        val = f"<b>{fmt_int(sum(q['kcal'] for q in qs))}</b>" if qs else '<b>–</b>'
+        n = sum(q['scale'] > 0 for q in qs) if qs else len(mine)  # hộp quanh đĩa đã có hộp từng miếng thì không đếm
+        cnt = f'<small>×{n}</small>' if n > 1 else ''
+        tip = ', '.join(dict.fromkeys(q['portion_label'] for q in qs if q['portion_label'])) or 'Món ngoài 54 lớp, chưa có dữ liệu dinh dưỡng'
+        val = f'<b>{fmt_int(kcal[name])}</b>' if qs else '<b>–</b>'
         rows.append(f"<div class='row' data-d='{d}' style='--c:{c}' title='{esc(tip)}'><i></i>"
                     f"<span class='{'' if qs else 'new'}'>{esc(name)}</span>{cnt}{val}</div>")
+    skipped = [n for n in cmap if any(i.get('open') and i['name'] == n for i in items)]
+    if skipped:
+        rows.append(f"<p class='nt'>Chưa tính kcal của {esc(', '.join(skipped))}</p>")
     al = ' · '.join(ALLERGEN.get(a, a) for a in s['allergens'])
     lim = (f"<details class='lim'><summary>{IC_WARN}<span>{f'<b>{esc(al)}</b>' if al else ''}<em>Ước tính, chỉ để tham khảo</em></span>"
            f"</summary><p>{LIMITS_TEXT}</p></details>")
@@ -349,7 +354,7 @@ def result_view(st):
     items, image = st['items'], st['image']
     cmap = colors_for(i['name'] for i in items)
     return (f"{scene()}<div class='pan'>{photo(image, items, cmap)}{caption_box(st)}</div>"
-            f"{nutrition_view(items, cmap, image.shape)}{AGAIN}</div>")
+            f"{nutrition_view(items, cmap, image.shape, (st['caption_vi'], st['caption']))}{AGAIN}</div>")
 
 
 def ground_view(image=None, items=(), cmap=None, label=lambda i: i['name']):
@@ -459,9 +464,21 @@ def _check_model(model_name, table_map):
         raise gr.Error('Mô hình được chọn không có sẵn trên máy này.', title='Mô hình không hợp lệ')
 
 
-def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False, cap_counts=True, top1_thr=0.1):
+def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False, cap_counts=True, top1_thr=0.1,
+                    add_missing=True, weak=None):
     """Caption -> box. Mô hình *-EN có học caption nhận nguyên caption tiếng Anh; mô hình chỉ học OD tự chuyển sang
-    prompt tên món để giữ R@1 cao; caption tiếng Việt đưa vào mô hình *-EN chỉ còn tên món."""
+    prompt tên món để giữ R@1 cao; caption tiếng Việt đưa vào mô hình *-EN chỉ còn tên món.
+    add_missing=False: không tự chèn thêm câu cho món trong `dishes` mà caption không nhắc (tránh Gemini liệt kê dư /
+    lệch alias làm detector bị ép khoanh sai).
+    weak: list để nhận thêm hộp dưới ngưỡng một chút của các món trong 54 lớp, cho core.settle_open() dùng khi còn thiếu."""
+    def ground(text):
+        low = 1 if weak is None else core.SLACK
+        items = core.ground(image, model_name, text, thr * low, top1_thr=top1_thr * low)[1]
+        if weak is not None:
+            weak.extend(i for i in items if i['score'] < thr and core.BY_NAME.get(i['name'], {}).get('group') != 'catch_all')
+            items = [i for i in items if i['score'] >= thr]
+        return items
+
     en_model = core.is_en(model_name)
     has_cap = core.supports_caption(model_name)
     is_en_cap = en_model and core.is_english_text(caption)
@@ -470,7 +487,7 @@ def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False, 
         if dishes:
             names = [d['name'] for d in dishes]
             prompt = '. '.join((core.PROMPT_EN[n] if en_model else n) for n in names) + '.'
-            _, items = core.ground(image, model_name, prompt, thr, top1_thr=top1_thr)
+            items = ground(prompt)
             if cap_counts:
                 items = vlm_mod.keep_counts(items, dishes)
             warn = [f'{short_model(model_name)} chỉ học OD: tự chuyển sang prompt tên món (R@1 cao hơn caption dài)']
@@ -480,21 +497,22 @@ def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False, 
             return '', [], [], en_model
         names = list(dict.fromkeys(h['name'] for h in hits))
         prompt = '. '.join((core.PROMPT_EN[n] if en_model else n) for n in names) + '.'
-        _, items = core.ground(image, model_name, prompt, thr, top1_thr=top1_thr)
+        items = ground(prompt)
         return prompt, [f'{short_model(model_name)} chỉ học OD: rút gọn về prompt tên món'], items, en_model
 
     use_en = en_model and (is_en_cap or (not caption.strip() and bool(dishes)))
+    fill_dishes = dishes if add_missing else ()
     if use_en:
-        caption, warnings = vlm_mod.prepare_caption_en(caption, dishes)
+        caption, warnings = vlm_mod.prepare_caption_en(caption, fill_dishes)
         found = core.parse_sentence_en(caption)
     else:
-        caption, warnings = vlm_mod.prepare_caption(caption, dishes)
+        caption, warnings = vlm_mod.prepare_caption(caption, fill_dishes)
         found = core.parse_sentence(caption)
         if en_model and found:
             warnings = warnings + ['detector chỉ dùng tên món trong caption tiếng Việt (bỏ vị trí, hình thái)']
     if not found:
         return caption, warnings, [], use_en
-    _, items = core.ground(image, model_name, caption, thr, top1_thr=top1_thr)
+    items = ground(caption)
     listed = {d['name'] for d in dishes}
     if only_listed and listed:  # tên lớp dùng để tả thành phần ("topped with shrimp") không thành một món riêng
         items = [i for i in items if i['name'] in listed]
@@ -503,9 +521,17 @@ def _ground_caption(image, caption, dishes, thr, model_name, only_listed=False, 
     return caption, warnings, items, use_en
 
 
-def _add_open(image, items, vlm, thr, model_name):
-    """Thêm box cho món ngoài 54 lớp mà Gemini gọi tên (từ vựng mở, thử nghiệm)."""
-    return items + core.detect_open(image, model_name, vlm.get('other_open') or [], items, thr)
+def _limits(vlm, captions):
+    """Số phần Gemini thấy của mỗi món trong 54 lớp; câu nói rõ số lượng ('hai chiếc bánh xèo') thì theo câu."""
+    return {d['name']: NUTRITION.measure(d['name'], captions)[2] or d['count'] for d in vlm.get('dishes') or []}
+
+
+def _add_open(image, items, vlm, thr, model_name, weak=(), limits=None):
+    """Thêm box cho món ngoài 54 lớp mà Gemini gọi tên (từ vựng mở, thử nghiệm); trùng đĩa với món đã có thì phân xử. Cuối cùng
+    bù các món còn thiếu bằng hộp dưới ngưỡng một chút (`weak`: của món trong 54 lớp) trên đĩa còn trống."""
+    extra, low = vlm.get('other_open') or [], []
+    found = core.detect_open(image, model_name, extra, thr=thr, weak=low)
+    return core.settle_open(image, model_name, items, found, extra, weak=[*low, *weak], limits=limits)
 
 
 _PLURAL_WORDS = {'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'several', 'many', 'some',
@@ -623,15 +649,22 @@ def locate(image, vlm, thr, model_name):
         return _state(image, items, vlm, '', model_name, (time.time() - t0) * 1000)
     vlm = _name_catch_all(vlm)  # 'other dish' trong caption -> tên riêng Gemini đặt cho món ngoài 54 lớp
     raw_cap = _caption_for(vlm, model_name)
+    # Ưu tiên đúng caption_en (hoặc caption VI với mô hình VI): nếu caption đã nhắc >= 1 món (hoặc đã có món ngoài 54 lớp
+    # có thể khoanh) thì không tự chèn thêm câu từ `dishes`, tránh hallucination / lệch alias ép detector khoanh bậy.
+    en_model = core.is_en(model_name)
+    raw_has_dish = bool((core.parse_sentence_en if en_model and core.is_english_text(raw_cap) else core.parse_sentence)(raw_cap))
+    usable_open = [o for o in vlm.get('other_open') or [] if o.get('name_vi') and (o.get('name_en') or not en_model)]
+    weak: list[dict] = []
     caption, _, items, _ = _ground_caption(
-        image, raw_cap, vlm['dishes'], thr, model_name, only_listed=True, cap_counts=True, top1_thr=thr)
+        image, raw_cap, vlm['dishes'], thr, model_name, only_listed=True, cap_counts=True, top1_thr=thr,
+        add_missing=not raw_has_dish and not usable_open, weak=weak)
     if not caption.strip() and raw_cap:  # caption không có món nào trong 54 lớp: vẫn hiện để người dùng xem / sửa
         caption = raw_cap
-    if vlm.get('other_open'):
-        # Gemini đã gọi tên riêng cho món ngoài 54 lớp -> lớp gom (món ăn khác / món tráng miệng) thường là chính món đó
-        # bị liệt kê lần hai; box của nó dễ lệch (vd. khoanh lá trang trí) và cộng sai dinh dưỡng -> bỏ.
+    if usable_open:
+        # Gemini đã gọi tên riêng dùng được cho món ngoài 54 lớp -> lớp gom (món ăn khác / món tráng miệng) thường là
+        # chính món đó bị liệt kê lần hai; box của nó dễ lệch (vd. khoanh lá trang trí) và cộng sai dinh dưỡng -> bỏ.
         items = [i for i in items if core.BY_NAME.get(i['name'], {}).get('group') != 'catch_all']
-    items = _add_open(image, items, vlm, thr, model_name)
+    items = _add_open(image, items, vlm, thr, model_name, weak, _limits(vlm, (vlm.get('caption'), caption)))
     return _state(image, items, vlm, caption, model_name, (time.time() - t0) * 1000)
 
 
@@ -648,41 +681,201 @@ _OPEN_HEAD_RE = re.compile(r'\b(?:bowl|plate|dish|serving|cup|pot|tray|basket|pi
 _LABEL_RE = re.compile(r'\s*\(([^()]+)\)')
 
 
-def _open_from_caption(caption: str, known: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
+# Gemini hay liệt kê món ngoài 54 lớp mà không tả trong caption. Hai ô câu hiện thêm một câu nêu các món đó, để người dùng
+# thấy món nào đang được tìm và xóa được tên không muốn tìm. Câu thêm này không bao giờ đưa vào detector hay gửi đi dịch.
+_ALSO = {'vi': 'Ngoài ra có', 'en': 'Also on the table:'}
+_ALSO_RE = {'vi': re.compile(r'(?<!\w)Ngoài ra có(?!\w)[ \t]*([^.!?\n]*)[.!?]?', re.IGNORECASE),
+            'en': re.compile(r'(?<!\w)Also on the table:[ \t]*([^.!?\n]*)[.!?]?', re.IGNORECASE)}
+_RICE_PART_RE = re.compile(r'\b(?:(?:white|flat|fresh|thin|thick)\s+)*rice (?:noodle|vermicelli|paper|cake|flour)s?\b', re.IGNORECASE)
+_QTY_EN = r'(?:an?|the|some|one|two|three|four|five|six|seven|eight|nine|ten|several|many|\d+)'
+_NAME_KEY = {'vi': 'name_vi', 'en': 'name_en'}
+
+
+def _label(o, lang):
+    """Tên món trong câu thêm: bỏ dấu câu nằm trong tên ('Dr. Pepper'), vì dấu phẩy và dấu chấm dùng để tách danh sách."""
+    return ' '.join(re.sub(r'[.,!?\n]', ' ', o.get(_NAME_KEY[lang]) or '').split())
+
+
+def _open_heads(text):
+    """Câu tiếng Anh -> [(khớp nhãn trong ngoặc, tên)] của các món ngoài 54 lớp trong 'a bowl of ... is'."""
+    heads = [(_LABEL_RE.search(m.group(1)), _LABEL_RE.sub('', m.group(1)).strip()) for m in _OPEN_HEAD_RE.finditer(text)]
+    return [(label, name) for label, name in heads if name and not core.parse_sentence_en(name)]  # 54 lớp: ground() đã lo
+
+
+def _mentions(text, o, lang):
+    """Câu có gọi món ngoài 54 lớp `o` không. Tên khớp nguyên cụm, trừ khi chỉ là một phần của tên dài hơn thuộc 54 lớp
+    ('cơm' trong 'cơm tấm') hay của sợi, bánh gạo ('white rice' trong 'white rice noodles'). Tiếng Anh còn nhận cách gọi gần
+    đúng ở vị trí tên món ('a bowl of white rice' = 'steamed white rice') hoặc đủ mọi từ trong cùng một câu."""
+    name, low = (o.get(_NAME_KEY[lang]) or '').strip().lower(), text.lower()
+    if not name or not low:
+        return False
+    spans = [h['span'] for h in (core.parse_sentence if lang == 'vi' else core.parse_sentence_en)(low)]
+    forms = {name}
+    if lang == 'en':
+        spans += [m.span() for m in _RICE_PART_RE.finditer(low)]
+        forms.add(_plural_en(name))
+    for f in forms:
+        for m in re.finditer(rf'(?<!\w){re.escape(f)}(?!\w)', low):
+            if not any(a <= m.start() and m.end() <= b and b - a > len(f) for a, b in spans):
+                return True
+    if lang == 'vi':
+        return False
+    if any(_open_score(o, n, 'name_en') > 0.6 for _, n in _open_heads(text)):
+        return True
+    rest = list(low)
+    for a, b in spans:
+        rest[a:b] = '#' * (b - a)
+    words = [w for w in re.findall(r'\w+', name) if len(w) > 2 and w not in ('with', 'and', 'the')]
+    return bool(words) and any(all({w, _plural_en(w), w[:-1] if w.endswith('s') else w} & toks for w in words)
+                               for toks in (set(re.findall(r'\w+', s)) for s in re.split(r'[.!?]', ''.join(rest))))
+
+
+def shown_caption(st, lang):
+    """Câu hiện trong ô `lang`: câu mô tả + 'Ngoài ra có ...' cho các món đang tìm mà câu chưa nhắc."""
+    text, other = (st['caption_vi'], st['caption']) if lang == 'vi' else (st['caption'], st['caption_vi'])
+    text = text.strip()
+    searched = [o for o in st['opens'] if o.get('name_vi') and o.get('name_en')][:core.MAX_OPEN]
+    rest = dict.fromkeys(_label(o, lang) for o in searched if not _mentions(text, o, lang))
+    if not rest or (not text and other):  # ô chưa dịch được thì để trống
+        return text
+    return f"{text}{'' if not text or text[-1] in '.!?' else '.'} {_ALSO[lang]} {', '.join(rest)}.".strip()
+
+
+def _split_and(part, lang):
+    """'A và B' -> [A, B]; không cắt chữ 'and' nằm trong tên của 54 lớp ('fresh herbs and greens')."""
+    spans = [h['span'] for h in (core.parse_sentence if lang == 'vi' else core.parse_sentence_en)(part)]
+    out, last = [], 0
+    for m in re.finditer(r'\s+(?:và|and)\s+', part, re.IGNORECASE):
+        if not any(a <= m.start() and m.end() <= b for a, b in spans):
+            out.append(part[last:m.start()])
+            last = m.end()
+    return out + [part[last:]]
+
+
+def _split_also(text, lang, st, known):
+    """Tách câu thêm 'Ngoài ra có ...' do shown_caption() ghép vào -> (câu mô tả, các món đã biết còn trong câu thêm).
+    Chỉ nhận mục trùng nguyên tên; mục khác (tên mới, tên bị sửa) thành câu riêng trong câu mô tả để được dịch và tìm như thường."""
+    found = list(_ALSO_RE[lang].finditer(text))
+    if len(found) <= len(_ALSO_RE[lang].findall(st['caption_vi' if lang == 'vi' else 'caption'])):
+        return text, []  # câu mô tả vốn có sẵn cụm này, câu thêm đã bị xóa
+    m, listed, more = found[-1], [], []
+
+    def _known(part):
+        same = [o for o in known if _label(o, lang).lower() == part.lower()]
+        return [o for o in same if o in st['opens']] or same[:1]
+
+    parts = []
+    for part in (p.strip() for p in m.group(1).split(',')):
+        parts += [part] if _known(part) else _split_and(part, lang)
+    for part in parts:
+        same = _known(part)
+        listed += [o for o in same if o not in listed]
+        if part and not same:
+            if lang == 'vi':
+                more.append(f'Có thêm {part}.')
+            elif re.match(rf'{_QTY_EN}\b.*\s+of\s', part, re.IGNORECASE):  # đã có lượng từ: 'a bowl of ...'
+                more.append(f'{part[0].upper()}{part[1:]} is on the table.')
+            else:
+                more.append(f"A serving of {re.sub(rf'^{_QTY_EN} ', '', part, flags=re.IGNORECASE)} is on the table.")
+    return ' '.join(x for x in (text[:m.start()].strip(), *more, text[m.end():].strip()) if x), listed
+
+
+def _open_from_caption(caption: str, known: list[dict[str, str]],
+                       listed: list[dict[str, str]] = ()) -> tuple[str, list[dict[str, str]]]:
     """Món ngoài 54 lớp theo đúng caption người dùng sửa: 'A small bowl of pickled eggplants (cà pháo) is ...'.
     Tên trong ngoặc là nhãn hiển thị, được bỏ ra trước khi đưa caption vào detector. Món Gemini gọi tên mà người dùng đã
-    xóa khỏi caption thì không tìm nữa. -> (caption sạch, danh sách món cần tìm)."""
+    xóa khỏi caption (và khỏi câu thêm, tức `listed`) thì không tìm nữa. -> (caption sạch, danh sách món cần tìm)."""
     clean = _LABEL_RE.sub('', caption)
-    sents = re.split(r'(?<=[.!?])\s+', clean)
-    kept = [o for o in known if max(_open_score(o, s, 'name_en') for s in sents) > 0.6]
+    kept = [o for o in known if o in listed or _mentions(clean, o, 'en')]
     added: list[dict[str, str]] = []
-    for m in _OPEN_HEAD_RE.finditer(caption):
-        label, name = _LABEL_RE.search(m.group(1)), _LABEL_RE.sub('', m.group(1)).strip()
-        if not name or core.parse_sentence_en(name):  # món trong 54 lớp: ground() đã lo
-            continue
+    for label, name in _open_heads(caption):
         new = {'name_vi': label.group(1).strip() if label else name, 'name_en': name}
         if not any(_open_score(o, name, 'name_en') > 0.6 or _open_score(new, o['name_en'], 'name_en') == 1 for o in kept):
             added.append(new)
     return clean, added + kept
 
 
+def _merge_open(text, lang, sure, listed, found):
+    """Món đã biết còn trong câu (`sure`) + món Gemini trả khi dịch (`found`), mỗi món một lần."""
+    key, out = _NAME_KEY[lang], []
+    for s in sure:
+        if s['name_vi'] == s['name_en']:  # thêm lúc không có Gemini nên chưa có tên Việt
+            s = next((f for f in found if f['name_en'].lower() == s['name_en'].lower()), s)
+        elif s not in listed:  # người dùng sửa 'thịt kho' thành 'thịt kho tàu': bỏ tên cũ
+            longer = [f[key] for f in found if len(f[key]) > len(s[key]) and s[key].lower() in f[key].lower()]
+            if longer and not _mentions(re.sub('|'.join(map(re.escape, longer)), '#', text, flags=re.IGNORECASE), s, lang):
+                continue
+        if s not in out:
+            out.append(s)
+
+    def _same(f, s):
+        return (f['name_vi'].lower() == s['name_vi'].lower() or f['name_en'].lower() == s['name_en'].lower()
+                or (_open_score(f, s['name_en'], 'name_en') == 1 and _open_score(s, f['name_en'], 'name_en') > 0.6))
+    return out + [f for f in found if not any(_same(f, s) for s in out)]
+
+
+_BOWL_VI = r'(?:đĩa|dĩa|bát|tô|chén|rổ|phần|nồi|niêu|thố|khay|mẹt|ly|cốc|hũ|suất)\s+(?:(?:nhỏ|lớn|to|đầy)\s+)?'
+
+
+def _own_dish(f, texts, others):
+    """Món Gemini kê thêm khi dịch có phải một món riêng không, hay chỉ là thành phần của món khác ('đậu cô ve' trong câu tả
+    đĩa rau luộc). Là món riêng khi có lượng từ đi kèm ('một chén cà pháo') hoặc khi câu nhắc nó không gọi món nào khác.
+    texts: [(câu, ngôn ngữ)], xét câu người dùng sửa trước rồi tới bản dịch."""
+    for text, lang in texts:
+        sents = [s for s in re.split(r'(?<=[.!?])\s+', text) if _mentions(s, f, lang)]
+        name = re.escape(f[_NAME_KEY[lang]])
+        for s in sents:
+            head = (re.search(_BOWL_VI + name, s, re.IGNORECASE) if lang == 'vi'
+                    else any(_open_score(f, n, 'name_en') > 0.6 for _, n in _open_heads(s)))
+            rest = re.sub(name, '#', s, flags=re.IGNORECASE)
+            named = (core.parse_sentence if lang == 'vi' else core.parse_sentence_en)(rest)
+            if head or not (named or any(_mentions(rest, o, lang) for o in others)):
+                return True
+        if sents:
+            return False
+    return True
+
+
+def _forget(text, gone, stay, lang):
+    """Bỏ khỏi câu của ô kia những câu chỉ nói về món vừa bị xóa; câu còn nhắc món khác thì giữ."""
+    parse = core.parse_sentence if lang == 'vi' else core.parse_sentence_en
+    sents = re.split(r'(?<=[.!?])\s+', text)
+    return ' '.join(s for s in sents if not any(_mentions(s, o, lang) for o in gone)
+                    or any(_mentions(s, o, lang) for o in stay) or parse(s))
+
+
 def pair_captions(text, lang, st, gemini):
     """Câu người dùng vừa sửa ở ô `lang` -> (câu tiếng Việt, câu tiếng Anh, món ngoài 54 lớp cần tìm, lỗi Gemini).
     Gemini chỉ dịch chữ sang ô còn lại. Tắt hoặc lỗi Gemini: sửa ô Anh vẫn dùng nguyên câu, sửa ô Việt chỉ còn tên các món
-    đã biết; ô không dịch được thì để trống, không giữ bản cũ đã lệch nội dung."""
-    known = [o for o in st['vlm'].get('other_open') or [] if o.get('name_en')]
-    if text == st['caption_vi' if lang == 'vi' else 'caption']:  # không sửa gì, chỉ khoanh lại với mô hình / ngưỡng khác
-        return st['caption_vi'], st['caption'], st['opens'], None
+    đã biết; ô không dịch được thì để trống, không giữ bản cũ đã lệch nội dung. Món ngoài 54 lớp còn được nhắc trong câu hoặc
+    trong câu thêm 'Ngoài ra có ...' thì luôn được tìm tiếp, kể cả khi Gemini dịch mà quên liệt kê."""
+    known = [o for o in st['vlm'].get('other_open') or [] if o.get('name_vi') and o.get('name_en')]
+    vi, en = st['caption_vi'], st['caption']
+    if text == shown_caption(st, lang):  # không sửa gì, chỉ khoanh lại với mô hình / ngưỡng khác
+        return vi, en, st['opens'], None
+    body, listed = _split_also(text, lang, st, known)
+    old = vi if lang == 'vi' else en
+    if body.rstrip('.!? ') == old.strip().rstrip('.!? '):  # chỉ sửa câu thêm: câu mô tả giữ nguyên, khỏi dịch lại
+        opens = [o for o in known if o in listed or (o in st['opens'] and _mentions(old, o, lang))]
+        gone = [o for o in st['opens'] if o not in opens]
+        return _forget(vi, gone, opens, 'vi') if lang == 'en' else vi, _forget(en, gone, opens, 'en') if lang == 'vi' else en, opens, None
+    tr = dict(text='', other_open=[], error=None)
     if lang == 'en':
-        en, opens = _open_from_caption(text, known)
-        tr = vlm_mod.translate(en, 'vi', opens) if gemini else dict(text='', other_open=[], error=None)
-        return tr['text'], en, tr['other_open'] or opens, tr['error']
-    tr = vlm_mod.translate(text, 'en', known) if gemini else dict(text='', other_open=[], error=None)
+        en, opens = _open_from_caption(body, known, listed)
+        if gemini and en:
+            tr = vlm_mod.translate(en, 'vi', opens)
+        sure = [o for o in opens if o in known]
+        found = [f for f in tr['other_open'] if _own_dish(f, ((en, 'en'), (tr['text'], 'vi')), sure)]
+        return tr['text'], en, _merge_open(en, 'en', sure, listed, found or [o for o in opens if o not in known]), tr['error']
+    if gemini and body:
+        tr = vlm_mod.translate(body, 'en', known)
+    sure = [o for o in known if o in listed or _mentions(body, o, 'vi')]
+    found = [f for f in tr['other_open'] if _own_dish(f, ((body, 'vi'), (tr['text'], 'en')), sure)]
+    opens = _merge_open(body, 'vi', sure, listed, found)
     if tr['text']:
-        return text, tr['text'], tr['other_open'], None
-    names = dict.fromkeys(core.PROMPT_EN[h['name']] for h in core.parse_sentence(text))
-    low = text.lower()
-    return text, ' '.join(f'{n}.' for n in names), [o for o in known if o['name_vi'].lower() in low], tr['error']
+        return body, tr['text'], opens, None
+    names = dict.fromkeys(core.PROMPT_EN[h['name']] for h in core.parse_sentence(body))
+    return body, ' '.join(f'{n}.' for n in names), opens, tr['error']
 
 
 def run_recaption(text, lang, thr, model_name, st, gemini=vlm_mod.CHOICES[0]):
@@ -690,21 +883,25 @@ def run_recaption(text, lang, thr, model_name, st, gemini=vlm_mod.CHOICES[0]):
     -> (trạng thái mới, lỗi Gemini hoặc None)."""
     _need_image(st and st.get('image'))
     _check_model(model_name, core.MODELS)
-    text, thr, image = _clean_text(text), _clamp_thr(thr), st['image']
+    thr, image, text = _clamp_thr(thr), st['image'], (text or '').strip()
+    text = text if text == shown_caption(st, lang) else _clean_text(text)  # câu chưa sửa thì không cắt độ dài
     if not text:
         raise gr.Error('Câu cần có tên món.', title='Câu trống')
     vi, en, opens, error = pair_captions(text, lang, st, gemini)
     if not en and not opens:
         raise gr.Error('Câu chưa có tên món đã biết.', title='Không nhận ra món')
-    known = st['vlm'].get('other_open') or []
+    named = {o['name_en'].lower() for o in opens}  # món đã có tên Việt thì bỏ bản cũ chỉ có tên Anh
+    known = [o for o in st['vlm'].get('other_open') or []
+             if o in opens or o.get('name_vi') != o.get('name_en') or (o.get('name_en') or '').lower() not in named]
     vlm = dict(st['vlm'], error=None, offline=False, caption=vi, other_open=opens + [o for o in known if o not in opens])
     _ensure_loaded(model_name)
     t0 = time.time()
     # Không truyền vlm['dishes'] để người dùng có thể xóa món sai hoặc đổi số lượng tự do trong caption
-    caption, items = en, []
+    caption, items, weak = en, [], []
     if en:
-        caption, _, items, _ = _ground_caption(image, en, (), thr, model_name, only_listed=False, cap_counts=False, top1_thr=thr)
-    items = _add_open(image, items, dict(vlm, other_open=opens), thr, model_name)
+        caption, _, items, _ = _ground_caption(image, en, (), thr, model_name, only_listed=False, cap_counts=False, top1_thr=thr,
+                                              weak=weak)
+    items = _add_open(image, items, dict(vlm, other_open=opens), thr, model_name, weak, _limits(vlm, (vi, caption)))
     new = _state(image, items, vlm, caption or en, model_name, (time.time() - t0) * 1000)
     new['opens'] = opens  # vlm['other_open'] nhớ cả món đã bị xóa khỏi câu để giữ tên hai thứ tiếng khi thêm lại
     new['meta'][1] = 'theo câu đã sửa' if st['vlm'].get('error') or st['vlm'].get('offline') else st['meta'][1]

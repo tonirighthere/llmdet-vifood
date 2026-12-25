@@ -7,7 +7,7 @@ Hệ thống 3 bước:
 
 1. **VLM (Gemini)** nhìn ảnh, liệt kê món (trong 54 lớp) và viết caption hình thái.
 2. **Detector Grounding DINO Swin-T + BERT** (fine-tune trên ViFood-54, có thí nghiệm giám sát LLM kiểu LLMDet) khoanh box cho từng tên món.
-3. **Dinh dưỡng**: tra bảng `nutrition_vifood54.json` (đối chiếu Bảng thành phần thực phẩm Việt Nam) và ước lượng khẩu phần theo diện tích box.
+3. **Dinh dưỡng**: tra bảng `nutrition_vifood54.json` (đối chiếu Bảng thành phần thực phẩm Việt Nam) và ước lượng khẩu phần theo số miếng hoặc diện tích box.
 
 ## Kết quả chính (test ViFood-54: 414 ảnh, 54 lớp)
 

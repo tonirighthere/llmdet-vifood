@@ -8,7 +8,7 @@ Lõi suy luận cho demo ViFood-54 (Pha 6), tách khỏi giao diện để test 
 - `ground(img, model, sentence)`   tìm món theo câu tiếng Việt: tên lớp / tên gọi khác trong câu được
                                    ghi tokens_positive, model khoanh box cho từng cụm (như eval_grounding)
 - `Nutrition`                      dinh dưỡng theo nutrition_vifood54.json, hệ số khẩu phần theo nhóm món
-                                   trong taxonomy (món nước, nước chấm, rau, món đĩa) và diện tích box
+                                   trong taxonomy (món nước, nước chấm, rau, món đĩa), theo số miếng hoặc diện tích box
 - `draw(img, items)`               vẽ box + nhãn tiếng Việt có dấu (PIL, không dùng cv2.putText)
 
 Taxonomy (`scripts/vifood54/taxonomy.json`) là nguồn tên lớp, tên gọi khác và nhóm món.
@@ -279,19 +279,99 @@ def detect(img_rgb, model_name, thr=0.3, classes=None, return_best=False):
     return (items, best) if return_best else items
 
 
-def detect_open(img_rgb, model_name, extra, known_items, thr=0.3, max_names=5):
+MAX_OPEN = 8  # số món ngoài 54 lớp được tìm trong một ảnh
+
+
+def _usable_open(extra, model_name, max_names=MAX_OPEN):
+    """Món ngoài 54 lớp có đủ tên để đưa vào prompt (mô hình EN cần name_en)."""
+    return [e for e in extra if e.get('name_vi') and (e.get('name_en') or not is_en(model_name))][:max_names]
+
+
+SLACK = 2 / 3  # món Gemini đã thấy mà chưa khoanh đủ: nhận hộp trên đĩa còn trống từ 2/3 ngưỡng trở lên
+
+
+def detect_open(img_rgb, model_name, extra, known_items=(), thr=0.3, max_names=MAX_OPEN, weak=None):
     """Món NGOÀI 54 lớp do VLM gọi tên (thử nghiệm từ vựng mở). extra: list {'name_vi', 'name_en'}.
     Prompt chỉ gồm các tên mới (mô hình EN dùng name_en) nên không có lớp đã học để cạnh tranh -> bỏ box trùng
-    (IoU > 0.5) với món đã nhận diện. -> list {'name' (tên Việt VLM đặt), 'box', 'score', 'open': True}."""
-    extra = [e for e in extra if e.get('name_vi') and (e.get('name_en') or not is_en(model_name))][:max_names]
+    (IoU > 0.5) với món đã nhận diện trong known_items; để trống thì trả hết, settle_open() phân xử sau.
+    weak: list để nhận thêm các hộp dưới ngưỡng nhưng còn trong mức nới SLACK, cho settle_open() dùng khi cần.
+    -> list {'name' (tên Việt VLM đặt), 'box', 'score', 'open': True}."""
+    extra = _usable_open(extra, model_name, max_names)
     if not extra:
         return []
     prompt = [e['name_en'].lower() if is_en(model_name) else e['name_vi'] for e in extra]
     boxes, scores, labels = _run(model_name, img_rgb, tuple(prompt))
-    items = _nms([{'name': extra[int(l)]['name_vi'], 'box': [float(v) for v in b], 'score': float(s), 'open': True}
-                  for b, s, l in zip(boxes, scores, labels) if s >= thr])
+    found = _nms([{'name': extra[int(l)]['name_vi'], 'box': [float(v) for v in b], 'score': float(s), 'open': True}
+                  for b, s, l in zip(boxes, scores, labels) if s >= (thr if weak is None else thr * SLACK)])
+    items = [it for it in found if it['score'] >= thr]
+    if weak is not None:
+        weak += [it for it in found if it['score'] < thr]
     items = _drop_enclosing(items)
     return [it for it in items if all(_iou(it['box'], k['box']) <= 0.5 for k in known_items)]
+
+
+def settle_open(img_rgb, model_name, known_items, open_items, extra, iou_thr=0.5, weak=(), limits=None):
+    """Ghép món trong 54 lớp với món ngoài 54 lớp khi hai bên cùng nhận một đĩa (IoU > iou_thr): đĩa đó chỉ giữ một tên.
+    Không so thẳng điểm của hai lượt chạy: lượt món ngoài không có lớp đã học để cạnh tranh nên điểm cao hơn thực tế (cơm tấm
+    0,49 thua "thịt kho tàu" 0,68 trên đúng đĩa cơm tấm). Khi có trùng thì chạy thêm một lượt với tên của cả hai bên trong
+    cùng prompt và so điểm tại vùng đó.
+      1. Món ngoài phải hơn mọi món đang giữ vùng đó mới được thay; nhiều món ngoài cùng một đĩa thì chỉ giữ món điểm cao nhất.
+      2. Chọn xong hết mới dời món bị thay sang hộp kế tiếp của nó ('alt', do keep_counts giữ lại) nếu hộp đó còn trống và
+         không lồng với hộp nào đang giữ; không có thì bỏ.
+      3. Món còn thiếu so với những gì Gemini thấy thì nhận thêm hộp trong `weak` (dưới ngưỡng một chút) trên đĩa còn trống,
+         xem fill_free(). -> list item."""
+    def clash(a, b):
+        return _iou(a['box'], b['box']) > iou_thr
+
+    known = list(known_items)
+    fights = [(o, [k for k in known if clash(k, o)]) for o in open_items]
+    kept = [o for o, hit in fights if not hit]
+    fights = [(o, hit) for o, hit in fights if hit]
+    if not fights:
+        return known + kept + fill_free(known + kept, weak, limits)
+    extra = _usable_open(extra, model_name)
+    names = list(dict.fromkeys(k['name'] for k in known))
+    prompt = [PROMPT_EN[n] if is_en(model_name) else n for n in names]
+    prompt += [e['name_en'].lower() if is_en(model_name) else e['name_vi'] for e in extra]
+    names += [e['name_vi'] for e in extra]
+    boxes, scores, labels = _run(model_name, img_rgb, tuple(prompt))
+
+    def joint(it):
+        return max((float(s) for b, s, l in zip(boxes, scores, labels)
+                    if names[int(l)] == it['name'] and _iou(b, it['box']) > iou_thr), default=0.0)
+
+    beaten = []
+    for o, hit in sorted(fights, key=lambda f: -joint(f[0])):
+        if any(joint(o) <= joint(k) for k in hit) or any(x['name'] != o['name'] and clash(x, o) for x in kept):
+            continue
+        kept.append(o)
+        beaten += [k for k in hit if not any(k is b for b in beaten)]
+    known = [k for k in known if not any(k is b for b in beaten)]
+    for k in beaten:
+        free = next((a for a in k.get('alt') or () if _is_free(a, known + kept, iou_thr)), None)
+        if free is not None:
+            known.append(free)
+    return known + kept + fill_free(known + kept, weak, limits)
+
+
+def _is_free(it, others, iou_thr=0.5, cover=0.8):
+    """Hộp nằm trên một đĩa chưa ai nhận: không trùng (IoU) và không lồng (phủ >= cover hộp nhỏ hơn) với hộp nào đang giữ."""
+    def nested(a, b):
+        return _rect_inter_area(a, b) >= cover * max(min(_area(a), _area(b)), 1e-6)
+    return not any(_iou(it['box'], x['box']) > iou_thr or nested(it['box'], x['box']) for x in others)
+
+
+def fill_free(taken, weak, limits=None):
+    """Hộp dưới ngưỡng được nhận thêm: chỉ trên đĩa còn trống và không vượt số phần Gemini đếm (`limits`: tên -> số; món ngoài
+    54 lớp: 1). Món chưa có hộp nào được chọn chỗ trước, rồi mới tới món còn thiếu phần. -> list hộp thêm."""
+    limits, out = limits or {}, []
+    for first in (True, False):
+        for it in sorted(weak, key=lambda x: -x['score']):
+            have = sum(it['name'] == x['name'] for x in [*taken, *out])
+            most = 1 if it.get('open') else limits.get(it['name'], 0)
+            if have < most and (have == 0) is first and _is_free(it, [*taken, *out]):
+                out.append(it)
+    return out
 
 
 def _area(b):
@@ -474,7 +554,7 @@ def _ground_run(img_rgb, model_name, text, spans, ents, thr, top1_thr=0.1):
 # ───────────────────────────── dinh dưỡng ─────────────────────────────
 
 class Nutrition:
-    """Dinh dưỡng 1 khẩu phần chuẩn × hệ số theo diện tích box và nhóm món."""
+    """Dinh dưỡng 1 khẩu phần chuẩn × hệ số theo số miếng, hoặc theo diện tích box và nhóm món."""
 
     # (ngưỡng tỉ lệ diện tích, hệ số, nhãn) theo thứ tự tăng dần
     SCALES = {
@@ -499,15 +579,128 @@ class Nutrition:
             return 'side'
         return 'plate'
 
+    def _by_area(self, name, ratio):
+        return next((s, l) for t, s, l in self.SCALES[self.kind(name)] if ratio < t)
+
+    # Lượng từ đứng trước tên món trong caption: một hộp là một miếng hay cả đĩa
+    _CUT = r'miếng|lát|khúc|khoanh|slice'
+    _PIECE = rf'{_CUT}|chiếc|cái|con|cuốn|viên|quả|gói|thanh|ổ|cặp|xiên|khối|cây|piece'
+    _LOOSE = r'phần|suất|serving|portion|dish'  # không rõ là đĩa hay miếng ('năm phần nem chua' = năm chiếc)
+    _DISH = rf'đĩa|dĩa|mẹt|rổ|khay|mâm|tô|bát|chén|nồi|thố|hộp|đòn|plate|platter|tray|basket|bowl|{_LOOSE}'
+    _MEASURE_VI = re.compile(rf'(?:(\w+)\s+)?({_PIECE}|{_DISH})\s+(?:(nhỏ|lớn|to|vừa|đầy)\s+)?$', re.IGNORECASE)
+    _MEASURE_EN = re.compile(rf'(?:(\w+)\s+)?(?:(?:small|large|big|mini|full)\s+)*({_PIECE}|{_DISH})(?:e?s)?\s+of\s+$', re.IGNORECASE)
+    _NUM = {w: n for n, ws in enumerate(('một a an one', 'hai two', 'ba three', 'bốn four', 'năm five', 'sáu six', 'bảy seven',
+                                         'tám eight', 'chín nine', 'mười ten'), 1) for w in ws.split()}
+
+    def measure(self, name, captions):
+        """captions: (câu Việt, câu Anh). -> (lượng từ, tính từ chỉ cỡ, số lượng) của món trong câu đầu tiên có nói; số lượng 0
+        là không rõ; ('', '', 0) khi câu không nói hoặc nói lẫn cả miếng lẫn đĩa."""
+        for text, parse, rx in zip(captions, (parse_sentence, parse_sentence_en), (self._MEASURE_VI, self._MEASURE_EN)):
+            seen = [m for h in parse(text or '') if h['name'] == name for m in [rx.search(text[:h['span'][0]])] if m]
+            if seen:
+                words = [m.group(2).lower() for m in seen]
+                if len({bool(re.fullmatch(self._DISH, w)) for w in words}) > 1:
+                    return '', '', 0
+                nums = [int(w) if w.isdigit() else self._NUM.get(w, 0) for w in ((m.group(1) or '').lower() for m in seen)]
+                size = (seen[0].group(3) or '').lower() if rx is self._MEASURE_VI else ''
+                return words[0], size, sum(nums) if all(nums) else 0
+        return '', '', 0
+
+    @staticmethod
+    def _apart(boxes, gap=0.25):
+        """Mọi cặp hộp cách nhau rõ rệt (theo cạnh trung bình): các đĩa rời nhau; miếng trên cùng một đĩa hầu như luôn sát nhau."""
+        def dist(a, b):
+            dx, dy = max(0, a[0] - b[2], b[0] - a[2]), max(0, a[1] - b[3], b[1] - a[3])
+            return (dx * dx + dy * dy) ** 0.5 / max(1.0, (_area(a) ** 0.5 + _area(b) ** 0.5) / 2)
+        return len(boxes) >= 2 and all(dist(a, b) >= gap for i, a in enumerate(boxes) for b in boxes[i + 1:])
+
+    def _unit(self, e, boxes, measure):
+        """-> 'piece' (mỗi hộp một miếng) | 'cut' (miếng cắt ra từ một cái) | 'dish' (mỗi hộp một đĩa) | None (không rõ).
+        boxes: các hộp không lồng nhau."""
+        (word, size, count), pieces, n = measure, e.get('pieces'), len(boxes)
+        if e.get('piece_unit') == 'chén':  # bánh bèo: mỗi chén / đĩa nhỏ là một cái, trừ khi câu nói đĩa lớn
+            return 'dish' if size in ('lớn', 'to', 'đầy') else 'piece' if n >= 3 or word in ('chén', 'bát', 'bowl') else 'dish' if word else None
+        if e.get('piece_unit') == 'khoanh' and word in ('cái', 'chiếc', 'cây', 'đòn'):  # bánh tét còn nguyên đòn
+            return 'dish'
+        if word and not re.fullmatch(self._DISH, word):
+            return 'cut' if re.fullmatch(self._CUT, word) else 'piece'
+        if re.fullmatch(self._LOOSE, word) and (not pieces or not 0 < count < 5):
+            word = ''
+        if word:
+            if n >= 2 and (count == 1 or n > max(2, 2 * (count or 2))):  # 'một đĩa bánh khọt' mà có 7 hộp: hộp là miếng
+                return 'piece'
+            return 'dish'
+        return 'dish' if (pieces or 0) > 1 and self._apart(boxes) else None
+
+    def portions(self, items, img_shape, captions=()):
+        """Khẩu phần của mọi hộp trong ảnh, cùng thứ tự với `items` (món ngoài 54 lớp: None). Nhãn của ViFood-54 có hộp là cả
+        đĩa, có hộp chỉ là một miếng, có đĩa chứa hộp miếng bên trong; coi mỗi hộp là một phần thì 7 cái bánh khọt ra 3.220 kcal.
+          - Món đếm được ('pieces' trong bảng dinh dưỡng): hộp miếng = 1/pieces khẩu phần; món bán theo cái (pieces = 1) thì
+            mỗi hộp một cái, không phụ thuộc ảnh chụp gần hay xa.
+          - Món thái lát, nhiều con ('sliced'): gộp diện tích các hộp miếng rồi mới tra hệ số.
+          - Còn lại, và hộp là cả đĩa: hệ số theo diện tích như portion()."""
+        out = [None] * len(items)
+        for name in dict.fromkeys(i['name'] for i in items if not i.get('open')):
+            ks = [k for k, i in enumerate(items) if i['name'] == name and not i.get('open')]
+            for k, p in zip(ks, self._class_portions(name, [items[k]['box'] for k in ks], img_shape, captions)):
+                out[k] = p
+        return out
+
+    def _class_portions(self, name, boxes, img_shape, captions):
+        e, n = self.db[name], len(boxes)
+        pieces, area = e.get('pieces'), [_area(b) for b in boxes]
+        ratio = [a / max(1.0, img_shape[0] * img_shape[1]) for a in area]
+        role = [None] * n
+        for i in sorted(range(n), key=lambda k: -area[k]):  # đĩa có hộp miếng cùng tên bên trong: chỉ tính một lần
+            kids = [j for j in range(n) if role[i] is None and role[j] is None and area[j] < area[i]
+                    and _rect_inter_area(boxes[i], boxes[j]) >= 0.8 * max(area[j], 1e-6)]
+            if len(kids) >= (2 if pieces == 1 else 3):
+                role[i] = 'skip'  # các miếng bên trong đã đủ để đếm
+            elif kids:
+                role[i] = 'dish'
+                for j in kids:
+                    role[j] = 'skip'
+        rest = [k for k in range(n) if role[k] is None]
+        measure = self.measure(name, captions)
+        unit = self._unit(e, [boxes[k] for k in rest], measure)
+        mid = sorted(area[k] for k in rest)[(len(rest) - 1) // 2] if rest else 0
+        for k in rest:
+            if pieces == 1:  # bán theo cái; 'năm lát bánh mì' thì gộp diện tích các lát
+                role[k] = 'slice' if unit == 'cut' and len(rest) >= 2 else 'piece'
+            elif pieces:  # hộp to hơn hẳn các hộp miếng (> 3 lần) là một đĩa đầy
+                many = len(rest) >= 2 and area[k] <= 3 * mid
+                role[k] = 'piece' if unit != 'dish' and (many or (len(rest) == 1 and unit and measure[2] == 1)) else 'dish'
+            elif e.get('sliced') and unit != 'dish' and len(rest) >= 2 and (
+                    unit or len(rest) >= 4 or ratio[k] < self.SCALES[self.kind(name)][0][0]):
+                role[k] = 'slice'
+            else:
+                role[k] = 'dish'
+        slices = [k for k in rest if role[k] == 'slice']
+        out = []
+        for k in range(n):
+            if role[k] == 'skip':
+                scale, label = 0.0, ''
+            elif role[k] == 'piece' or (pieces == 1 and role[k] == 'dish'):  # đĩa bao một cái bánh mì: vẫn là một cái
+                scale, label = 1 / pieces, f"Tính theo {e['piece_unit']}, khẩu phần {e['serving']}"
+            elif role[k] == 'slice':
+                scale, label = self._by_area(name, sum(ratio[j] for j in slices))
+                scale /= len(slices)
+            else:
+                scale, label = self._by_area(name, ratio[k])
+            out.append(self._portion(name, scale, label, ratio[k]))
+        return out
+
     def portion(self, name, box, img_shape):
-        h, w = img_shape[:2]
-        ratio = max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1]) / max(1.0, h * w)
-        scale, label = next((s, l) for t, s, l in self.SCALES[self.kind(name)] if ratio < t)
+        """Một hộp là một phần: hệ số theo tỉ lệ diện tích hộp so với ảnh."""
+        ratio = _area(box) / max(1.0, img_shape[0] * img_shape[1])
+        return self._portion(name, *self._by_area(name, ratio), ratio)
+
+    def _portion(self, name, scale, label, ratio):
         e = self.db[name]
         return {
             'name': name, 'name_vi': e['name_vi'], 'name_en': e['name_en'], 'serving': e['serving'],
             'portion_label': label, 'scale': scale, 'area_pct': round(ratio * 100, 1),
-            'kcal': round(e['calories_kcal'] * scale), 'protein_g': round(e['protein_g'] * scale, 1),
+            'kcal': round(e['calories_kcal'] * scale, 1), 'protein_g': round(e['protein_g'] * scale, 1),
             'carbs_g': round(e['carbs_g'] * scale, 1), 'fat_g': round(e['fat_g'] * scale, 1),
             'estimated': e.get('estimated', False),
             'allergens': e.get('allergens', []),  # bản nháp theo thành phần điển hình, xem _notes của file dinh dưỡng

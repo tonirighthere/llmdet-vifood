@@ -104,6 +104,7 @@ html.busy & .drop .rim, .drop.over .rim { animation: quay 7s linear infinite; }
 .row { display: flex; align-items: center; gap: 1.4rem; height: 6.2rem; min-height: 4.8rem; border-bottom: .2rem solid var(--men); font-size: 2rem; font-weight: 700; cursor: default; }
 .row:last-child { border: 0; } .row i { width: 2rem; height: 2rem; border-radius: .6rem; background: var(--c); flex: none; }
 .row small { font-size: 1.7rem; font-weight: 600; color: var(--phu); } .row b { margin-left: auto; font: 700 2.9rem/1 var(--hi); }
+.ds .nt { font-size: 1.7rem; font-weight: 600; line-height: 1.4; color: var(--phu); padding: 1.2rem 0; }
 .hl .row:not(.on) { opacity: .4; }
 .lim { margin-top: auto; font-size: 1.6rem; line-height: 1.45; position: relative; }
 .lim summary { list-style: none; display: flex; gap: 1rem; align-items: flex-start; cursor: pointer; } .lim summary::-webkit-details-marker { display: none; }

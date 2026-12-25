@@ -1160,8 +1160,7 @@
    "name": "heo quay",
    "en": "roast pork",
    "aliases": [
-    "thịt quay",
-    "sườn nướng"
+    "thịt quay"
    ],
    "group": "dish",
    "supercategory": "meat",
@@ -1193,7 +1192,7 @@
    ],
    "ov_split": "base",
    "nutrition_key": "heo quay",
-   "label_notes": "Gồm cả thịt heo nướng và sườn nướng."
+   "label_notes": "Tập train cũ có gồm thịt heo nướng và sườn nướng; bỏ alias 'sườn nướng' ở suy luận/demo để không gộp nhầm sườn của cơm tấm vào heo quay."
   },
   {
    "id": 32,

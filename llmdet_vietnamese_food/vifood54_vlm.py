@@ -27,7 +27,7 @@ import vifood54_core as core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Model -> tên ngắn hiện trên giao diện. Hai model đầu chọn được trong Tùy chọn (đầu tiên = mặc định), còn lại chỉ để dự phòng.
-MODELS = {'gemini-helium': 'Helium', 'gemini-3.5-flash-lite': '3.5 Flash-Lite', 'gemini-3.6-flash': '3.6 Flash',
+MODELS = {'gemini-3.5-flash-lite': '3.5 Flash-Lite', 'gemini-helium': 'Helium', 'gemini-3.6-flash': '3.6 Flash',
           'gemini-flash-latest': 'Flash'}
 CHOICES = list(MODELS)[:2]
 TRANSLATOR = 'gemini-3.5-flash-lite'  # dịch câu người dùng sửa: việc ngắn, cần nhanh
@@ -86,8 +86,13 @@ PROMPT = f"""Bạn nhận diện món ăn Việt Nam trong ảnh. Danh mục g�
 Nhìn kỹ ảnh rồi:
 1. Liệt kê MỌI món thấy rõ, kể cả rau sống, rau luộc, chén nước chấm. "name" phải là đúng một tên lớp trong
    danh mục (viết y hệt, có dấu). Món không thuộc danh mục -> đưa vào "other" kèm tên tiếng Việt và tên tiếng Anh
-   ngắn gọn mô tả đúng món (ví dụ {{"name_vi": "bún chả", "name_en": "grilled pork with rice noodles"}}). "count": số phần/đĩa/tô/chén/chiếc
-   nhìn thấy. "position": vị trí theo người xem ảnh, chọn trong: {', '.join(REGIONS)}, "rải rác trên bàn".
+   ngắn gọn mô tả đúng món (ví dụ {{"name_vi": "bún chả", "name_en": "grilled pork with rice noodles"}}).
+   - "dishes" chỉ liệt kê đúng các món cũng được nhắc tới trong "caption" và "caption_en"; không đoán thêm món không tả.
+   - Thành phần nằm chung trong một đĩa (như miếng sườn nướng, chả trứng, trứng ốp la trên đĩa cơm tấm) không tách
+     riêng thành "heo quay" hay món khác.
+   - Món ngoài 54 lớp (như thịt kho tàu, trứng hấp, trứng luộc, trứng ốp la, chả trứng...) bắt buộc đặt vào "other"
+     kèm đủ cả "name_vi" và "name_en", KHÔNG đặt vào "dishes".
+   - "count": số phần/đĩa/tô/chén/chiếc nhìn thấy. "position": vị trí theo người xem ảnh, chọn trong: {', '.join(REGIONS)}, "rải rác trên bàn".
 2. Viết "caption" tiếng Việt mô tả ảnh cho mô hình khoanh vùng, mỗi món một câu ngắn, theo mẫu:
    "Ở bên trái có một tô phở, nước dùng trong, bánh phở trắng và thịt bò tái." /
    "Hai rổ rau sống nằm ở bên trái và bên phải, nhiều loại lá." /
@@ -349,19 +354,22 @@ def describe(img_rgb, model=None):
 
 
 def _translate_prompt(text, to, known):
-    names = '\n'.join(f"- {n}{' (' + ', '.join(core.BY_NAME[n]['aliases']) + ')' if core.BY_NAME[n]['aliases'] else ''} = {en}"
-                      for n, en in core.PROMPT_EN.items())
+    if to == 'vi':  # không kèm tên gọi khác: Gemini hay chép cả phần trong ngoặc vào bản dịch
+        names = '\n'.join(f'- {en} = {n}' for n, en in core.PROMPT_EN.items())
+    else:
+        names = '\n'.join(f"- {n}{' (' + ', '.join(core.BY_NAME[n]['aliases']) + ')' if core.BY_NAME[n]['aliases'] else ''} = {en}"
+                          for n, en in core.PROMPT_EN.items())
     places = '; '.join(f'{v} = {e}' for v, e in zip(REGIONS + [SCATTERED], REGIONS_EN + [SCATTERED_EN]))
     named = '; '.join(f"{o['name_vi']} = {o['name_en']}" for o in known) or 'không có'
     sample = ('"A small bowl of pickled eggplants is in the bottom right corner, small round light brown fruits."' if to == 'en'
               else '"Ở góc dưới bên phải có một chén cà pháo, quả tròn nhỏ màu nâu nhạt."')
     return f"""Dịch đoạn mô tả bữa ăn dưới đây sang {'tiếng Anh' if to == 'en' else 'tiếng Việt'}. Chỉ dịch, không thêm, bớt hay sửa món.
-Danh mục 54 món (tên Việt = tên Anh), dùng ĐÚNG tên trong danh mục khi gọi món:
+Danh mục 54 món ({'tên Việt = tên Anh' if to == 'en' else 'tên Anh = tên Việt'}). Khi gọi món, dùng ĐÚNG tên {'tiếng Anh' if to == 'en' else 'tiếng Việt'} trong danh mục:
 {names}
 Món ngoài danh mục đã có tên: {named}. Món ngoài danh mục khác: tự đặt tên ngắn, tên Anh tả đúng thứ nhìn thấy
 (ví dụ cà pháo = pickled eggplants), không gán sang món trong danh mục.
 Vị trí: {places}.
-Mỗi món một câu, giữ thứ tự, số lượng, vị trí, màu sắc. Câu mẫu: {sample}
+Mỗi món một câu, giữ thứ tự, số lượng, vị trí, màu sắc. Gọi món luôn kèm số lượng và lượng từ {'("a bowl of ...", "two plates of ...")' if to == 'en' else '("một tô ...", "hai đĩa ...")'}. Câu mẫu: {sample}
 Khi tả thành phần, không dùng tên món trong danh mục (tôm trong canh viết "prawns", không viết "shrimp").
 
 Đoạn cần dịch:
@@ -369,6 +377,37 @@ Khi tả thành phần, không dùng tên món trong danh mục (tôm trong canh
 
 Trả về JSON thuần: {{"text": "bản dịch", "other": [{{"name_vi": "...", "name_en": "..."}}]}}
 "other" gồm MỌI món trong đoạn không thuộc danh mục, không gồm thành phần của món."""
+
+
+def _names_to_vi(text, opens):
+    """Bản dịch tiếng Việt còn sót tên món tiếng Anh ('một tô clear vegetable soup') -> đổi sang tên Việt."""
+    for h in reversed(core.parse_sentence_en(text)):
+        a, b = h['span']
+        text = text[:a] + (h['name'][:1].upper() + h['name'][1:] if text[a].isupper() else h['name']) + text[b:]
+    for o in opens:
+        if o['name_vi'].lower() != o['name_en'].lower():
+            text = re.sub(rf"(?<!\w){re.escape(o['name_en'])}(?!\w)", lambda _, vi=o['name_vi']: vi, text, flags=re.IGNORECASE)
+    return text
+
+
+_MANY_EN = r'two|three|four|five|six|seven|eight|nine|ten|several|many|some'
+
+
+def _add_measure(text):
+    """Thêm lượng từ cho tên món đứng trơ trong câu tiếng Anh: 'a clear vegetable soup' -> 'a bowl of clear vegetable soup'.
+    Caption lúc train luôn có lượng từ; thiếu nó điểm của detector tụt hẳn (đo trên một mâm cơm: canh 0,86 -> 0,14)."""
+    for h in reversed(core.parse_sentence_en(text)):
+        a, b = h['span']
+        kind = core.Nutrition.kind(h['name'])
+        unit = {'bowl': 'bowl', 'dip': 'small bowl'}.get(kind, 'serving')
+        m = re.search(rf'(?:\b(an?|one|the|{_MANY_EN})\s+|(^|[.!?]\s+))$', text[:a], re.IGNORECASE)
+        if not m:
+            continue
+        word = m.group(1) or 'A'
+        many = re.fullmatch(_MANY_EN, word, re.IGNORECASE)
+        word = word if many else ('A' if word[0].isupper() else 'a')
+        text = f"{text[:m.start()]}{m.group(2) or ''}{word} {unit}{'s' if many else ''} of {text[a].lower()}{text[a + 1:b]}{text[b:]}"
+    return text
 
 
 def translate(text, to, known=()):
@@ -380,6 +419,11 @@ def translate(text, to, known=()):
     data, _, error = _ask([_translate_prompt(text, to, [o for o in known if o.get('name_vi') and o.get('name_en')])],
                           _chain(TRANSLATOR))
     done = ' '.join(str((data or {}).get('text') or '').split())
+    if to == 'vi':
+        extra = [{'name_vi': vi, 'name_en': en} for vi, en in _open_names((data or {}).get('other'))]
+        done = _names_to_vi(done, [o for o in [*known, *extra] if o.get('name_vi') and o.get('name_en')])
+    else:
+        done = _add_measure(done)
     if not error and (not done or (to == 'en') != core.is_english_text(done)):
         error = 'Gemini trả bản dịch không dùng được.'
     if error:
@@ -521,16 +565,18 @@ def prepare_caption_en(caption, dishes=()):
 
 
 def keep_counts(items, dishes):
-    """Giữ tối đa `count` box mỗi món (theo điểm), count lấy từ Gemini; món không có count giữ nguyên."""
+    """Giữ tối đa `count` box mỗi món (theo điểm), count lấy từ Gemini; món không có count giữ nguyên.
+    Box bị cắt được nhớ ở 'alt' của box cùng tên, để core.settle_open() dùng khi box được giữ hóa ra là món khác."""
     cap = {d['name']: d['count'] for d in dishes}
-    out, used = [], {}
+    out, used, cut = [], {}, {}
     for it in sorted(items, key=lambda x: -x['score']):
         n = used.get(it['name'], 0)
         if it['name'] in cap and n >= cap[it['name']]:
+            cut.setdefault(it['name'], []).append(it)
             continue
         used[it['name']] = n + 1
         out.append(it)
-    return out
+    return [dict(it, alt=cut[it['name']]) if it['name'] in cut else it for it in out]
 
 
 if __name__ == '__main__':
